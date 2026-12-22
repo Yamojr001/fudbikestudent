@@ -1,0 +1,476 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fud_core/fud_core.dart';
+import 'package:latlong2/latlong.dart';
+import '../domain/student_home_controller.dart';
+
+/// Matches Stitch screen: `Student — Home & Ride Request`
+/// Plus Technical Guide Section 10 upgrades:
+/// - Editable GPS Pickup field (indoor GPS drift resilience)
+/// - Street / Satellite high-accuracy map toggle
+/// - Wallet vs. Cash payment toggle & transparent fixed fare breakdown
+class StudentHomeScreen extends ConsumerStatefulWidget {
+  const StudentHomeScreen({
+    super.key,
+    required this.onTripCreated,
+    this.useNetworkMapTiles = true,
+  });
+
+  final ValueChanged<TripModel> onTripCreated;
+  final bool useNetworkMapTiles;
+
+  @override
+  ConsumerState<StudentHomeScreen> createState() => _StudentHomeScreenState();
+}
+
+class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
+  final _pickupController = TextEditingController();
+  final _destinationSearchController = TextEditingController();
+  bool _pickingDestination = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(studentHomeProvider.notifier).loadCampusData();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pickupController.dispose();
+    _destinationSearchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final home = ref.watch(studentHomeProvider);
+    final controller = ref.read(studentHomeProvider.notifier);
+
+    if (_pickupController.text != home.pickupLabel && !FocusScope.of(context).hasFocus) {
+      _pickupController.text = home.pickupLabel;
+    }
+
+    final searchQuery = _destinationSearchController.text.trim().toLowerCase();
+    final filteredPlaces = searchQuery.isEmpty
+        ? home.places
+        : home.places
+            .where(
+              (p) =>
+                  p.name.toLowerCase().contains(searchQuery) ||
+                  p.aliases.any((a) => a.toLowerCase().contains(searchQuery)),
+            )
+            .toList();
+
+    return Column(
+      children: [
+        // Top Interactive High-Accuracy FUD Campus Map
+        Expanded(
+          flex: 5,
+          child: Stack(
+            children: [
+              FudCampusMap(
+                useNetworkTiles: widget.useNetworkMapTiles,
+                places: home.places,
+                nearbyBikes: home.nearbyBikes,
+                pickupPoint: home.pickupPoint,
+                dropoffPoint: home.destinationPlace != null
+                    ? LatLng(home.destinationPlace!.lat, home.destinationPlace!.lng)
+                    : null,
+                onPlaceSelected: (place) {
+                  controller.selectDestination(place);
+                },
+                onMapTap: (latLng) {
+                  controller.setCustomPickup(
+                    label:
+                        'Campus Pin (${latLng.latitude.toStringAsFixed(4)}, ${latLng.longitude.toStringAsFixed(4)})',
+                    coordinates: latLng,
+                  );
+                },
+              ),
+              // Floating Top Header (FUD BIKE + Nearby Bikes Pill)
+              Positioned(
+                top: 12,
+                left: 12,
+                right: 12,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: FudColors.surface,
+                        borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                        border: Border.all(color: FudColors.outlineVariant),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.two_wheeler, size: 18, color: FudColors.primary),
+                          const SizedBox(width: 6),
+                          Text('FUD BIKE', style: FudTypography.labelLg()),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: FudColors.surface,
+                        borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                        border: Border.all(color: FudColors.outlineVariant),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: FudColors.success,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${home.nearbyBikes.length} bikes nearby',
+                            style: FudTypography.labelSm(color: FudColors.onSurface),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom Booking Sheet
+        Expanded(
+          flex: 6,
+          child: Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: FudColors.surface,
+              border: Border(top: BorderSide(color: FudColors.outlineVariant)),
+            ),
+            child: home.isLoading
+                ? const FudStateView.loading(message: 'Loading FUD campus map & fixed fares...')
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Where to?', style: FudTypography.headlineSm()),
+                            const FudStatusBadge(
+                              label: 'Fixed Fares',
+                              tone: FudBadgeTone.primary,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        if (home.errorMessage != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            margin: const EdgeInsets.only(bottom: 10),
+                            decoration: BoxDecoration(
+                              color: FudColors.dangerContainer,
+                              borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                              border: Border.all(color: FudColors.danger),
+                            ),
+                            child: Text(
+                              home.errorMessage!,
+                              style: FudTypography.bodySm(color: FudColors.onDangerContainer),
+                            ),
+                          ),
+                        ],
+
+                        // Editable Pickup Field (GPS autofilled, editable for indoor drift)
+                        TextField(
+                          controller: _pickupController,
+                          onSubmitted: (val) => controller.setCustomPickup(label: val),
+                          onChanged: (val) => controller.setCustomPickup(label: val),
+                          decoration: InputDecoration(
+                            labelText: 'Pickup (GPS — Editable)',
+                            prefixIcon: const Icon(
+                              Icons.radio_button_checked,
+                              size: 18,
+                              color: FudColors.primary,
+                            ),
+                            suffixIcon: IconButton(
+                              tooltip: 'Refresh GPS pickup',
+                              icon: const Icon(Icons.my_location, size: 18),
+                              onPressed: controller.loadCampusData,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Destination Search Field
+                        TextField(
+                          controller: _destinationSearchController,
+                          onTap: () => setState(() => _pickingDestination = true),
+                          onChanged: (_) => setState(() => _pickingDestination = true),
+                          decoration: InputDecoration(
+                            labelText: 'Destination',
+                            hintText: home.destinationPlace?.name ?? 'Search faculty, gate, or hostel',
+                            prefixIcon: const Icon(
+                              Icons.location_on,
+                              size: 18,
+                              color: FudColors.accent,
+                            ),
+                            suffixIcon: _pickingDestination
+                                ? IconButton(
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed: () {
+                                      _destinationSearchController.clear();
+                                      setState(() => _pickingDestination = false);
+                                    },
+                                  )
+                                : const Icon(Icons.search, size: 18),
+                          ),
+                        ),
+
+                        if (_pickingDestination) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            constraints: const BoxConstraints(maxHeight: 160),
+                            decoration: BoxDecoration(
+                              color: FudColors.background,
+                              borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                              border: Border.all(color: FudColors.outlineVariant),
+                            ),
+                            child: filteredPlaces.isEmpty
+                                ? Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Text(
+                                      'No campus place matches that search.',
+                                      style: FudTypography.bodySm(),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    shrinkWrap: true,
+                                    itemCount: filteredPlaces.length,
+                                    separatorBuilder: (_, _) =>
+                                        const Divider(height: 1, color: FudColors.outlineVariant),
+                                    itemBuilder: (context, index) {
+                                      final place = filteredPlaces[index];
+                                      return ListTile(
+                                        dense: true,
+                                        leading: const Icon(
+                                          Icons.location_on,
+                                          size: 18,
+                                          color: FudColors.primary,
+                                        ),
+                                        title: Text(place.name, style: FudTypography.labelMd()),
+                                        subtitle: Text(
+                                          place.zone?.name ?? place.category,
+                                          style: FudTypography.bodySm(),
+                                        ),
+                                        onTap: () {
+                                          controller.selectDestination(place);
+                                          _destinationSearchController.text = place.name;
+                                          setState(() => _pickingDestination = false);
+                                        },
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+
+                        // 2x2 Quick Campus Destinations with Fixed Zone Fares
+                        if (home.quickPlaces.isNotEmpty)
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: home.quickPlaces.length,
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                              childAspectRatio: 2.55,
+                            ),
+                            itemBuilder: (context, index) {
+                              final place = home.quickPlaces[index];
+                              final selected = home.destinationPlace?.id == place.id;
+                              final quote = home.quickQuotesByPlaceId[place.id];
+
+                              return InkWell(
+                                onTap: () {
+                                  controller.selectDestination(place);
+                                  _destinationSearchController.clear();
+                                  setState(() => _pickingDestination = false);
+                                },
+                                borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? FudColors.surfaceVariant
+                                        : FudColors.background,
+                                    borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                    border: Border.all(
+                                      color:
+                                          selected ? FudColors.primary : FudColors.outlineVariant,
+                                      width: selected ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              place.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: FudTypography.labelMd(),
+                                            ),
+                                            Text(
+                                              quote != null
+                                                  ? '${quote.estMinutes} min ride'
+                                                  : 'Fixed zone',
+                                              style: FudTypography.bodySm(),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (quote != null)
+                                        Text(
+                                          NairaFormatter.formatKobo(quote.studentTotalKobo),
+                                          style: FudTypography.labelLg(
+                                            color: selected
+                                                ? FudColors.primary
+                                                : FudColors.onSurface,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        const SizedBox(height: 12),
+
+                        // Payment Method Toggle (Campus Wallet vs Cash)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _PaymentChip(
+                                label: 'Campus Wallet',
+                                icon: Icons.account_balance_wallet,
+                                selected: home.paymentMethod == PaymentMethod.wallet,
+                                onTap: () => controller.setPaymentMethod(PaymentMethod.wallet),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _PaymentChip(
+                                label: 'Cash',
+                                icon: Icons.payments,
+                                selected: home.paymentMethod == PaymentMethod.cash,
+                                onTap: () => controller.setPaymentMethod(PaymentMethod.cash),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Transparent Price Summary + Single Amber CTA
+                        Row(
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Fixed fare • ₦0 student surcharge',
+                                  style: FudTypography.bodySm(),
+                                ),
+                                NairaText(
+                                  kobo: home.activeQuote?.studentTotalKobo ?? 15000,
+                                  style: FudTypography.metricMd(),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: FudPrimaryButton(
+                                label: 'Request a Bike',
+                                icon: Icons.two_wheeler,
+                                isLoading: home.isRequesting,
+                                onPressed: () async {
+                                  final created = await controller.requestBike();
+                                  if (created != null) {
+                                    widget.onTripCreated(created);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaymentChip extends StatelessWidget {
+  const _PaymentChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? FudColors.primaryContainer : FudColors.background,
+          borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+          border: Border.all(
+            color: selected ? FudColors.primary : FudColors.outlineVariant,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? FudColors.primary : FudColors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: FudTypography.labelSm(
+                color: selected ? FudColors.onPrimaryContainer : FudColors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
