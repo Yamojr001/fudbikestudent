@@ -391,13 +391,23 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Fixed fare • ₦0 student surcharge',
+                                  home.activeQuote != null
+                                      ? 'Fixed fare • ₦0 student surcharge'
+                                      : 'Choose a campus destination',
                                   style: FudTypography.bodySm(),
                                 ),
-                                NairaText(
-                                  kobo: home.activeQuote?.studentTotalKobo ?? 15000,
-                                  style: FudTypography.metricMd(),
-                                ),
+                                if (home.activeQuote != null)
+                                  NairaText(
+                                    kobo: home.activeQuote!.studentTotalKobo,
+                                    style: FudTypography.metricMd(),
+                                  )
+                                else
+                                  Text(
+                                    'Select destination',
+                                    style: FudTypography.labelLg(
+                                      color: FudColors.onSurfaceVariant,
+                                    ),
+                                  ),
                               ],
                             ),
                             const SizedBox(width: 14),
@@ -406,12 +416,14 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                 label: 'Request a Bike',
                                 icon: Icons.two_wheeler,
                                 isLoading: home.isRequesting,
-                                onPressed: () async {
-                                  final created = await controller.requestBike();
-                                  if (created != null) {
-                                    widget.onTripCreated(created);
-                                  }
-                                },
+                                onPressed: home.activeQuote == null
+                                    ? null
+                                    : () async {
+                                        final created = await controller.requestBike();
+                                        if (created != null) {
+                                          widget.onTripCreated(created);
+                                        }
+                                      },
                               ),
                             ),
                           ],

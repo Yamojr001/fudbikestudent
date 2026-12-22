@@ -8,8 +8,36 @@ final studentWalletProvider = FutureProvider<WalletSummary>((ref) {
 });
 
 /// Matches Stitch screen: `Student — Wallet & Top Up`.
-class StudentWalletScreen extends ConsumerWidget {
+class StudentWalletScreen extends ConsumerStatefulWidget {
   const StudentWalletScreen({super.key});
+
+  @override
+  ConsumerState<StudentWalletScreen> createState() => _StudentWalletScreenState();
+}
+
+class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
+    with WidgetsBindingObserver {
+  bool _pendingCheckoutReturn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _pendingCheckoutReturn) {
+      _pendingCheckoutReturn = false;
+      ref.invalidate(studentWalletProvider);
+    }
+  }
 
   Future<void> _openTopUpSheet(BuildContext context, WidgetRef ref) async {
     const presetAmountsKobo = [50000, 100000, 200000, 500000];
@@ -65,6 +93,7 @@ class StudentWalletScreen extends ConsumerWidget {
                         .initWalletTopUp(selectedKobo);
                     final uri = Uri.parse(init.authorizationUrl);
                     if (await canLaunchUrl(uri)) {
+                      _pendingCheckoutReturn = true;
                       await launchUrl(uri, mode: LaunchMode.externalApplication);
                     }
                     if (context.mounted) {
@@ -94,7 +123,7 @@ class StudentWalletScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final walletAsync = ref.watch(studentWalletProvider);
 
     return Scaffold(

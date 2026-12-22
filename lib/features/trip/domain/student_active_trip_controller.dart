@@ -81,6 +81,13 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
         );
       } else if (event == 'trip:cancelled') {
         state = state.copyWith(clearActiveTrip: true, sosAlertSent: false);
+      } else if (event == 'trip:no_bikers_available') {
+        state = state.copyWith(
+          clearActiveTrip: true,
+          sosAlertSent: false,
+          errorMessage: payload['reason']?.toString() ??
+              'No verified campus biker accepted in time. Tap Request a Bike to try again.',
+        );
       } else {
         hydrate();
       }
