@@ -1,0 +1,109 @@
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fud_core/fud_core.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+class StudentAuthRepository {
+  StudentAuthRepository({
+    required this.apiClient,
+    GoogleSignIn? googleSignIn,
+  }) : _googleSignIn = googleSignIn ?? GoogleSignIn(scopes: const ['email', 'profile']);
+
+  final FudApiClient apiClient;
+  final GoogleSignIn _googleSignIn;
+
+  Future<FudUser?> restoreSession() async {
+    final tokens = await apiClient.tokenStorage.readTokens();
+    if (tokens == null) return null;
+    try {
+      return await apiClient.getMe();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> requestEmailOtp({required String email, required String deviceId}) {
+    return apiClient.requestEmailOtp(email: email, deviceId: deviceId);
+  }
+
+  Future<AuthSession> verifyEmailOtp({
+    required String email,
+    required String code,
+    required String deviceId,
+  }) {
+    return apiClient.verifyEmailOtp(
+      email: email,
+      code: code,
+      deviceId: deviceId,
+      intendedRole: 'STUDENT',
+    );
+  }
+
+  Future<AuthSession> signInWithGoogle({required String deviceId}) async {
+    final account = await _googleSignIn.signIn();
+    if (account == null) {
+      throw Exception('Google sign-in was cancelled');
+    }
+    final auth = await account.authentication;
+    final idToken = auth.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw Exception('Google ID token unavailable on this device configuration');
+    }
+    return apiClient.signInWithGoogle(
+      idToken: idToken,
+      deviceId: deviceId,
+      intendedRole: 'STUDENT',
+    );
+  }
+
+  Future<String> uploadIdEvidence({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final formData = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: fileName),
+    });
+    final res = await apiClient.rawDio.post<Map<String, dynamic>>(
+      '/files/upload',
+      queryParameters: {'folder': 'student-id'},
+      data: formData,
+      options: Options(contentType: 'multipart/form-data'),
+    );
+    return res.data!['fileKey'] as String;
+  }
+
+  Future<void> submitStudentVerification({
+    required String fullName,
+    required String phone,
+    required String faculty,
+    required String idType,
+    required String idNumber,
+    required String idPhotoKey,
+  }) async {
+    await apiClient.rawDio.post<void>(
+      '/student/verification',
+      data: {
+        'fullName': fullName,
+        'phone': phone,
+        'faculty': faculty,
+        'idType': idType,
+        'idNumber': idNumber,
+        'idPhotoKey': idPhotoKey,
+      },
+    );
+  }
+
+  Future<void> logout() async {
+    try {
+      await _googleSignIn.signOut();
+    } catch (_) {
+      // Ignore if Google Sign-In was not active
+    }
+    await apiClient.logout();
+  }
+}
+
+final studentAuthRepositoryProvider = Provider<StudentAuthRepository>((ref) {
+  return StudentAuthRepository(apiClient: ref.watch(fudApiClientProvider));
+});
