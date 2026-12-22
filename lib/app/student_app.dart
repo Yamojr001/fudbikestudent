@@ -1,10 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
+import '../features/auth/domain/student_auth_controller.dart';
+import '../features/auth/presentation/student_id_verification_screen.dart';
+import '../features/auth/presentation/student_sign_in_screen.dart';
+import '../features/history/presentation/student_history_screen.dart';
+import '../features/home/presentation/student_home_screen.dart';
+import '../features/safety/presentation/student_safety_screen.dart';
+import '../features/trip/domain/student_active_trip_controller.dart';
+import '../features/trip/presentation/student_live_trip_screen.dart';
+import '../features/wallet/presentation/student_wallet_screen.dart';
 
 class FudStudentApp extends StatelessWidget {
-  const FudStudentApp({super.key, required this.config});
+  const FudStudentApp({
+    super.key,
+    required this.config,
+    this.useNetworkMapTiles = true,
+  });
 
   final AppConfig config;
+  final bool useNetworkMapTiles;
 
   @override
   Widget build(BuildContext context) {
@@ -12,57 +27,91 @@ class FudStudentApp extends StatelessWidget {
       title: config.appName,
       debugShowCheckedModeBanner: config.environment != FudEnvironment.prod,
       theme: FudTheme.light(),
-      home: _StudentBootstrapScreen(config: config),
+      home: _StudentRootRouter(useNetworkMapTiles: useNetworkMapTiles),
     );
   }
 }
 
-class _StudentBootstrapScreen extends StatelessWidget {
-  const _StudentBootstrapScreen({required this.config});
+class _StudentRootRouter extends ConsumerStatefulWidget {
+  const _StudentRootRouter({required this.useNetworkMapTiles});
 
-  final AppConfig config;
+  final bool useNetworkMapTiles;
+
+  @override
+  ConsumerState<_StudentRootRouter> createState() => _StudentRootRouterState();
+}
+
+class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
+  int _tabIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(studentAuthProvider.notifier).bootstrap();
+      if (ref.read(studentAuthProvider).stage == StudentAuthStage.authenticated) {
+        await ref.read(studentActiveTripProvider.notifier).hydrate();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('FUD BIKE — Student'),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final auth = ref.watch(studentAuthProvider);
+    final tripState = ref.watch(studentActiveTripProvider);
+
+    return switch (auth.stage) {
+      StudentAuthStage.loading => const Scaffold(
+          body: FudStateView.loading(message: 'Checking your FUD Bike session...'),
+        ),
+      StudentAuthStage.unauthenticated => const StudentSignInScreen(),
+      StudentAuthStage.needsIdVerification => const StudentIdVerificationScreen(),
+      StudentAuthStage.authenticated => tripState.activeTrip != null
+          ? StudentLiveTripScreen(useNetworkMapTiles: widget.useNetworkMapTiles)
+          : Scaffold(
+              body: IndexedStack(
+                index: _tabIndex,
                 children: [
-                  Text(
-                    config.appName,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                  StudentHomeScreen(
+                    useNetworkMapTiles: widget.useNetworkMapTiles,
+                    onTripCreated: (trip) {
+                      ref.read(studentActiveTripProvider.notifier).setActiveTrip(trip);
+                    },
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Environment: ${config.environment.name.toUpperCase()}',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: FudColors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  const StudentHistoryScreen(),
+                  const StudentWalletScreen(),
+                  const StudentSafetyScreen(),
+                ],
+              ),
+              bottomNavigationBar: NavigationBar(
+                selectedIndex: _tabIndex,
+                backgroundColor: FudColors.surface,
+                indicatorColor: FudColors.primaryContainer,
+                onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.two_wheeler_outlined),
+                    selectedIcon: Icon(Icons.two_wheeler, color: FudColors.primary),
+                    label: 'Ride',
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'API: ${config.apiBaseUrl}',
-                    style: Theme.of(context).textTheme.bodySmall,
+                  NavigationDestination(
+                    icon: Icon(Icons.receipt_long_outlined),
+                    selectedIcon: Icon(Icons.receipt_long, color: FudColors.primary),
+                    label: 'Trips',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.account_balance_wallet_outlined),
+                    selectedIcon: Icon(Icons.account_balance_wallet, color: FudColors.primary),
+                    label: 'Wallet',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.shield_outlined),
+                    selectedIcon: Icon(Icons.shield, color: FudColors.primary),
+                    label: 'Safety',
                   ),
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
+    };
   }
 }

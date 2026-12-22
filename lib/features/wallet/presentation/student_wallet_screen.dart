@@ -1,0 +1,254 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fud_core/fud_core.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+final studentWalletProvider = FutureProvider<WalletSummary>((ref) {
+  return ref.watch(fudApiClientProvider).getWalletSummary();
+});
+
+/// Matches Stitch screen: `Student — Wallet & Top Up`.
+class StudentWalletScreen extends ConsumerWidget {
+  const StudentWalletScreen({super.key});
+
+  Future<void> _openTopUpSheet(BuildContext context, WidgetRef ref) async {
+    const presetAmountsKobo = [50000, 100000, 200000, 500000];
+    int selectedKobo = 200000;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Top Up Campus Wallet', style: FudTypography.headlineSm()),
+              const SizedBox(height: 4),
+              Text(
+                'Secured via Paystack. Balance updates immediately after payment confirmation.',
+                style: FudTypography.bodySm(),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: presetAmountsKobo.map((amount) {
+                  final active = selectedKobo == amount;
+                  return ChoiceChip(
+                    selected: active,
+                    selectedColor: FudColors.primaryContainer,
+                    label: Text(
+                      NairaFormatter.formatKobo(amount),
+                      style: FudTypography.labelMd(
+                        color: active ? FudColors.onPrimaryContainer : FudColors.onSurface,
+                      ),
+                    ),
+                    onSelected: (_) => setSheetState(() => selectedKobo = amount),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 18),
+              FudPrimaryButton(
+                label: 'Pay ${NairaFormatter.formatKobo(selectedKobo)} with Paystack',
+                icon: Icons.lock,
+                onPressed: () async {
+                  Navigator.of(ctx).pop();
+                  try {
+                    final init = await ref
+                        .read(fudApiClientProvider)
+                        .initWalletTopUp(selectedKobo);
+                    final uri = Uri.parse(init.authorizationUrl);
+                    if (await canLaunchUrl(uri)) {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Paystack reference ${init.reference} initialized.'),
+                        ),
+                      );
+                    }
+                    ref.invalidate(studentWalletProvider);
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not start Paystack checkout. Please retry.'),
+                        ),
+                      );
+                    }
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final walletAsync = ref.watch(studentWalletProvider);
+
+    return Scaffold(
+      backgroundColor: FudColors.background,
+      appBar: AppBar(
+        title: Text('Campus Wallet', style: FudTypography.headlineSm()),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 16),
+            child: Center(
+              child: FudStatusBadge(label: 'Preferred Pay', tone: FudBadgeTone.primary),
+            ),
+          ),
+        ],
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: FudColors.outlineVariant),
+        ),
+      ),
+      body: walletAsync.when(
+        loading: () => const FudStateView.loading(message: 'Loading your Campus Wallet...'),
+        error: (_, _) => FudStateView.error(
+          message: 'Could not reach FUD wallet service.',
+          onRetry: () => ref.invalidate(studentWalletProvider),
+        ),
+        data: (wallet) => RefreshIndicator(
+          onRefresh: () async => ref.invalidate(studentWalletProvider),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // Dark Forest Green Balance Card
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: FudColors.primaryDark,
+                  borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Available Balance',
+                          style: FudTypography.labelMd(color: FudColors.primaryContainer),
+                        ),
+                        const Icon(
+                          Icons.account_balance_wallet,
+                          color: FudColors.accent,
+                          size: 22,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    NairaText(
+                      kobo: wallet.balanceKobo,
+                      style: FudTypography.displayMobile(color: FudColors.onPrimaryDark),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FudPrimaryButton(
+                            label: 'Top Up',
+                            icon: Icons.add,
+                            onPressed: () => _openTopUpSheet(context, ref),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FudSecondaryButton(
+                            label: 'Refresh',
+                            icon: Icons.refresh,
+                            onPressed: () => ref.invalidate(studentWalletProvider),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              Text('Recent Transactions', style: FudTypography.titleMd()),
+              const SizedBox(height: 10),
+
+              if (wallet.transactions.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: FudStateView.empty(
+                      title: 'No wallet activity yet',
+                      message:
+                          'Top up your Campus Wallet once for fast cashless rides across FUD.',
+                      actionLabel: 'Top Up Now',
+                      onRetry: () => _openTopUpSheet(context, ref),
+                    ),
+                  ),
+                )
+              else
+                Card(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: wallet.transactions.length,
+                    separatorBuilder: (_, _) =>
+                        const Divider(height: 1, color: FudColors.outlineVariant),
+                    itemBuilder: (context, index) {
+                      final tx = wallet.transactions[index];
+                      final isCredit = tx.amountKobo >= 0;
+                      return ListTile(
+                        leading: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: isCredit
+                                ? FudColors.successContainer
+                                : FudColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                          ),
+                          child: Icon(
+                            isCredit ? Icons.south_west : Icons.two_wheeler,
+                            size: 18,
+                            color: isCredit
+                                ? FudColors.onSuccessContainer
+                                : FudColors.primary,
+                          ),
+                        ),
+                        title: Text(
+                          tx.description ?? tx.type,
+                          style: FudTypography.labelMd(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          tx.createdAt.toLocal().toString().substring(0, 16),
+                          style: FudTypography.bodySm(),
+                        ),
+                        trailing: NairaText(
+                          kobo: tx.amountKobo,
+                          showSign: true,
+                          style: FudTypography.labelLg(
+                            color: isCredit ? FudColors.primary : FudColors.onSurface,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
