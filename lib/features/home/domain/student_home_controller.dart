@@ -72,10 +72,32 @@ class StudentHomeState {
   }
 }
 
+typedef CampusGpsFetcher = Future<LatLng?> Function();
+
 class StudentHomeController extends StateNotifier<StudentHomeState> {
-  StudentHomeController({required this.repository}) : super(const StudentHomeState());
+  StudentHomeController({
+    required this.repository,
+    CampusGpsFetcher? gpsFetcher,
+  })  : _gpsFetcher = gpsFetcher ?? _defaultGpsFetcher,
+        super(const StudentHomeState());
 
   final CampusBookingRepository repository;
+  final CampusGpsFetcher _gpsFetcher;
+
+  static Future<LatLng?> _defaultGpsFetcher() async {
+    final permission = await Geolocator.checkPermission();
+    if (permission != LocationPermission.always &&
+        permission != LocationPermission.whileInUse) {
+      return null;
+    }
+    final pos = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        timeLimit: Duration(seconds: 6),
+      ),
+    );
+    return LatLng(pos.latitude, pos.longitude);
+  }
 
   Future<void> loadCampusData() async {
     state = state.copyWith(isLoading: true, clearError: true);
@@ -87,19 +109,12 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
 
       // Attempt high-accuracy GPS pickup auto-fill (always remains editable by student)
       try {
-        final permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.always ||
-            permission == LocationPermission.whileInUse) {
-          final pos = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.bestForNavigation,
-              timeLimit: Duration(seconds: 6),
-            ),
-          );
-          pickupPoint = LatLng(pos.latitude, pos.longitude);
+        final gpsPoint = await _gpsFetcher();
+        if (gpsPoint != null) {
+          pickupPoint = gpsPoint;
           final nearest = await repository.snapNearestPlace(
-            lat: pos.latitude,
-            lng: pos.longitude,
+            lat: gpsPoint.latitude,
+            lng: gpsPoint.longitude,
           );
           snappedOrigin = nearest.place;
           pickupLabel = nearest.place.name;
