@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fud_core/fud_core.dart';
+import 'package:latlong2/latlong.dart';
+import '../data/student_trip_repository.dart';
+
+class StudentActiveTripState {
+  const StudentActiveTripState({
+    this.isLoading = false,
+    this.activeTrip,
+    this.completedTripForRating,
+    this.liveBikerLocation,
+    this.liveTrail = const [],
+    this.sosAlertSent = false,
+    this.errorMessage,
+  });
+
+  final bool isLoading;
+  final TripModel? activeTrip;
+  final TripModel? completedTripForRating;
+  final LiveBikerLocation? liveBikerLocation;
+  final List<LatLng> liveTrail;
+  final bool sosAlertSent;
+  final String? errorMessage;
+
+  StudentActiveTripState copyWith({
+    bool? isLoading,
+    TripModel? activeTrip,
+    TripModel? completedTripForRating,
+    LiveBikerLocation? liveBikerLocation,
+    List<LatLng>? liveTrail,
+    bool? sosAlertSent,
+    String? errorMessage,
+    bool clearActiveTrip = false,
+    bool clearCompletedTrip = false,
+    bool clearError = false,
+  }) {
+    return StudentActiveTripState(
+      isLoading: isLoading ?? this.isLoading,
+      activeTrip: clearActiveTrip ? null : (activeTrip ?? this.activeTrip),
+      completedTripForRating: clearCompletedTrip
+          ? null
+          : (completedTripForRating ?? this.completedTripForRating),
+      liveBikerLocation: liveBikerLocation ?? this.liveBikerLocation,
+      liveTrail: liveTrail ?? this.liveTrail,
+      sosAlertSent: sosAlertSent ?? this.sosAlertSent,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+/// Technical Design Guide Section 10:
+/// Single source of truth for the current trip — hydrates via `GET /trips/active`
+/// then listens to Socket.IO events (`trip:*` and `trip:biker_location`) and updates itself.
+class StudentActiveTripController extends StateNotifier<StudentActiveTripState> {
+  StudentActiveTripController({
+    required this.repository,
+    required this.socketClient,
+  }) : super(const StudentActiveTripState()) {
+    _listenToSocket();
+  }
+
+  final StudentTripRepository repository;
+  final FudSocketClient socketClient;
+
+  StreamSubscription<Map<String, dynamic>>? _tripSub;
+  StreamSubscription<LiveBikerLocation>? _locationSub;
+
+  void _listenToSocket() {
+    _tripSub = socketClient.tripEventStream.listen((payload) {
+      final event = payload['event'] as String?;
+      if (event == 'trip:completed') {
+        final rawTrip = payload['trip'];
+        final completed = rawTrip is Map
+            ? TripModel.fromJson(Map<String, dynamic>.from(rawTrip))
+            : state.activeTrip;
+        state = state.copyWith(
+          clearActiveTrip: true,
+          completedTripForRating: completed,
+          sosAlertSent: false,
+        );
+      } else if (event == 'trip:cancelled') {
+        state = state.copyWith(clearActiveTrip: true, sosAlertSent: false);
+      } else {
+        hydrate();
+      }
+    });
+
+    _locationSub = socketClient.bikerLocationStream.listen((loc) {
+      final nextTrail = <LatLng>[...state.liveTrail, LatLng(loc.lat, loc.lng)];
+      state = state.copyWith(
+        liveBikerLocation: loc,
+        liveTrail: nextTrail,
+      );
+    });
+  }
+
+  Future<void> hydrate() async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final trip = await repository.fetchActiveTrip();
+      if (trip == null) {
+        state = state.copyWith(isLoading: false, clearActiveTrip: true);
+        return;
+      }
+      final trail = trip.motionTrail.map((pt) => LatLng(pt.lat, pt.lng)).toList();
+      state = state.copyWith(
+        isLoading: false,
+        activeTrip: trip,
+        liveBikerLocation: trip.biker?.liveLocation,
+        liveTrail: trail,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Unable to sync live trip. Tap refresh.',
+      );
+    }
+  }
+
+  void setActiveTrip(TripModel trip) {
+    state = StudentActiveTripState(
+      activeTrip: trip,
+      liveBikerLocation: trip.biker?.liveLocation,
+      liveTrail: trip.motionTrail.map((pt) => LatLng(pt.lat, pt.lng)).toList(),
+    );
+  }
+
+  Future<void> cancelCurrentTrip({String? reason}) async {
+    final trip = state.activeTrip;
+    if (trip == null) return;
+    try {
+      await repository.cancelTrip(trip.id, reason: reason);
+      state = state.copyWith(clearActiveTrip: true, sosAlertSent: false, clearError: true);
+    } catch (_) {
+      state = state.copyWith(errorMessage: 'Could not cancel trip right now.');
+    }
+  }
+
+  Future<void> sendConfirmedSos() async {
+    final trip = state.activeTrip;
+    if (trip == null) return;
+    try {
+      await repository.triggerSos(
+        tripId: trip.id,
+        lat: state.liveBikerLocation?.lat ?? trip.pickupLat,
+        lng: state.liveBikerLocation?.lng ?? trip.pickupLng,
+        description: 'Student triggered Campus Security SOS during active trip',
+      );
+      state = state.copyWith(sosAlertSent: true, clearError: true);
+    } catch (_) {
+      state = state.copyWith(
+        errorMessage: 'SOS network send failed — please call FUD Security Dispatch directly.',
+      );
+    }
+  }
+
+  Future<void> submitRating(int rating, {String? note}) async {
+    final completed = state.completedTripForRating;
+    if (completed == null) return;
+    try {
+      await repository.rateTrip(tripId: completed.id, rating: rating, note: note);
+    } finally {
+      state = state.copyWith(clearCompletedTrip: true);
+    }
+  }
+
+  void dismissRating() {
+    state = state.copyWith(clearCompletedTrip: true);
+  }
+
+  @override
+  void dispose() {
+    _tripSub?.cancel();
+    _locationSub?.cancel();
+    super.dispose();
+  }
+}
+
+final studentActiveTripProvider =
+    StateNotifierProvider<StudentActiveTripController, StudentActiveTripState>((ref) {
+  return StudentActiveTripController(
+    repository: ref.watch(studentTripRepositoryProvider),
+    socketClient: ref.watch(fudSocketClientProvider),
+  );
+});
