@@ -38,7 +38,7 @@ class StudentAuthRepository {
     return apiClient.loginWithPin(email: email, pin: pin, deviceId: deviceId);
   }
 
-  Future<void> requestEmailOtp({required String email, required String deviceId}) {
+  Future<int> requestEmailOtp({required String email, required String deviceId}) {
     return apiClient.requestEmailOtp(email: email, deviceId: deviceId);
   }
 

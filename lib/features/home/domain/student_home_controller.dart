@@ -141,6 +141,17 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
           );
         }
       });
+      if (enableLocationStream) {
+        _presenceHeartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+          if (mounted && state.userLocation != null) {
+            _emitAnonymousPresencePing(
+              state.userLocation!,
+              accuracyMeters: state.userAccuracyMeters,
+              force: true,
+            );
+          }
+        });
+      }
     }
   }
 
@@ -150,6 +161,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   final bool enableLocationStream;
   StreamSubscription<Position>? _gpsSub;
   StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
+  Timer? _presenceHeartbeatTimer;
   DateTime? _lastPresencePingAt;
 
   void _emitAnonymousPresencePing(
@@ -668,6 +680,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   void dispose() {
     _gpsSub?.cancel();
     _socketStatusSub?.cancel();
+    _presenceHeartbeatTimer?.cancel();
     super.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +20,9 @@ class StudentAuthState {
     this.isSubmitting = false,
     this.rememberedEmail,
     this.otpSentToEmail,
+    this.otpResendSecondsRemaining = 0,
     this.pinLoginEmail,
+    this.statusMessage,
     this.errorMessage,
   });
 
@@ -28,7 +31,9 @@ class StudentAuthState {
   final bool isSubmitting;
   final String? rememberedEmail;
   final String? otpSentToEmail;
+  final int otpResendSecondsRemaining;
   final String? pinLoginEmail;
+  final String? statusMessage;
   final String? errorMessage;
 
   StudentAuthState copyWith({
@@ -37,9 +42,12 @@ class StudentAuthState {
     bool? isSubmitting,
     String? rememberedEmail,
     String? otpSentToEmail,
+    int? otpResendSecondsRemaining,
     String? pinLoginEmail,
+    String? statusMessage,
     String? errorMessage,
     bool clearError = false,
+    bool clearStatus = false,
     bool clearOtp = false,
     bool clearPinEmail = false,
   }) {
@@ -49,7 +57,10 @@ class StudentAuthState {
       isSubmitting: isSubmitting ?? this.isSubmitting,
       rememberedEmail: rememberedEmail ?? this.rememberedEmail,
       otpSentToEmail: clearOtp ? null : (otpSentToEmail ?? this.otpSentToEmail),
+      otpResendSecondsRemaining:
+          clearOtp ? 0 : (otpResendSecondsRemaining ?? this.otpResendSecondsRemaining),
       pinLoginEmail: clearPinEmail ? null : (pinLoginEmail ?? this.pinLoginEmail),
+      statusMessage: clearStatus ? null : (statusMessage ?? this.statusMessage),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -63,8 +74,33 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
 
   final StudentAuthRepository repository;
   final FudSocketClient socketClient;
+  Timer? _otpResendTimer;
 
   static const _deviceId = 'fud-student-mobile-device';
+
+  void _startOtpResendCooldown(int seconds) {
+    _otpResendTimer?.cancel();
+    final safeSeconds = seconds > 0 ? seconds : 60;
+    state = state.copyWith(otpResendSecondsRemaining: safeSeconds);
+    _otpResendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = state.otpResendSecondsRemaining - 1;
+      if (next <= 0) {
+        timer.cancel();
+        state = state.copyWith(otpResendSecondsRemaining: 0);
+      } else {
+        state = state.copyWith(otpResendSecondsRemaining: next);
+      }
+    });
+  }
+
+  void _stopOtpResendCooldown() {
+    _otpResendTimer?.cancel();
+    _otpResendTimer = null;
+  }
 
   Future<void> bootstrap() async {
     final lastEmail = await repository.readLastEmail();
@@ -108,6 +144,7 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
     state = state.copyWith(
       isSubmitting: true,
       clearError: true,
+      clearStatus: true,
       clearOtp: true,
       clearPinEmail: true,
     );
@@ -122,12 +159,13 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
         return;
       }
 
-      await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
+      final cooldown = await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
       state = state.copyWith(
         isSubmitting: false,
         otpSentToEmail: normalized,
         rememberedEmail: normalized,
       );
+      _startOtpResendCooldown(cooldown);
     } catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: _cleanError(e));
     }
@@ -152,15 +190,33 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
     state = state.copyWith(
       isSubmitting: true,
       clearError: true,
+      clearStatus: true,
       clearPinEmail: true,
     );
     try {
-      await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
+      final cooldown = await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
       state = state.copyWith(
         isSubmitting: false,
         otpSentToEmail: normalized,
         rememberedEmail: normalized,
       );
+      _startOtpResendCooldown(cooldown);
+    } catch (e) {
+      state = state.copyWith(isSubmitting: false, errorMessage: _cleanError(e));
+    }
+  }
+
+  Future<void> resendEmailOtp() async {
+    final email = state.otpSentToEmail;
+    if (email == null || state.otpResendSecondsRemaining > 0 || state.isSubmitting) return;
+    state = state.copyWith(isSubmitting: true, clearError: true, clearStatus: true);
+    try {
+      final cooldown = await repository.requestEmailOtp(email: email, deviceId: _deviceId);
+      state = state.copyWith(
+        isSubmitting: false,
+        statusMessage: 'A new 6-digit code was sent to $email.',
+      );
+      _startOtpResendCooldown(cooldown);
     } catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: _cleanError(e));
     }
@@ -181,7 +237,13 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
   }
 
   void resetSignInStep() {
-    state = state.copyWith(clearOtp: true, clearPinEmail: true, clearError: true);
+    _stopOtpResendCooldown();
+    state = state.copyWith(
+      clearOtp: true,
+      clearPinEmail: true,
+      clearError: true,
+      clearStatus: true,
+    );
   }
 
   void markPinConfigured() {
@@ -249,6 +311,7 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
   }
 
   void _applyAuthenticatedUser(FudUser user, {bool forceMain = false}) {
+    _stopOtpResendCooldown();
     final needsId = !forceMain &&
         (user.studentVerificationStatus == null ||
             user.studentVerificationStatus == VerificationStatus.unsubmitted);
@@ -258,6 +321,12 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
       user: user,
       rememberedEmail: user.email,
     );
+  }
+
+  @override
+  void dispose() {
+    _stopOtpResendCooldown();
+    super.dispose();
   }
 
   String _cleanError(Object error) {
