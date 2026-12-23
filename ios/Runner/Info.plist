@@ -37,6 +37,8 @@
 	<string>Take a clear photo of your FUD Student ID card or NIN slip to verify your student account once.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Upload a clear photo of your FUD Student ID card or NIN slip for one-time student verification.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID or Touch ID to unlock your FUD Bike Student account and Campus Wallet quickly.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

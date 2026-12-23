@@ -65,6 +65,7 @@ class StudentProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(studentProfileProvider);
+    final auth = ref.watch(studentAuthProvider);
 
     return Scaffold(
       backgroundColor: FudColors.background,
@@ -125,6 +126,13 @@ class StudentProfileScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 14),
+
+            // Login PIN & Biometrics (Fingerprint / Face ID)
+            FudSecurityLoginCard(
+              hasPin: auth.user?.hasPin ?? false,
+              onPinSaved: () => ref.read(studentAuthProvider.notifier).markPinConfigured(),
             ),
             const SizedBox(height: 14),
 

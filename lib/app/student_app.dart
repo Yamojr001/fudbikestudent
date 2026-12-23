@@ -65,6 +65,12 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
           body: FudStateView.loading(message: 'Checking your FUD Bike session...'),
         ),
       StudentAuthStage.unauthenticated => const StudentSignInScreen(),
+      StudentAuthStage.locked => FudQuickUnlockScreen(
+          user: auth.user!,
+          appRoleLabel: 'Student',
+          onUnlocked: () => ref.read(studentAuthProvider.notifier).completeQuickUnlock(),
+          onSwitchAccount: () => ref.read(studentAuthProvider.notifier).logout(),
+        ),
       StudentAuthStage.needsIdVerification => const StudentIdVerificationScreen(),
       StudentAuthStage.authenticated => tripState.activeTrip != null
           ? StudentLiveTripScreen(useNetworkMapTiles: widget.useNetworkMapTiles)
@@ -80,6 +86,10 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
                   ),
                   const StudentHistoryScreen(),
                   const StudentWalletScreen(),
+                  const FudTransactionsScreen(
+                    title: 'Transactions',
+                    isBiker: false,
+                  ),
                   const StudentSafetyScreen(),
                 ],
               ),
@@ -87,7 +97,13 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
                 selectedIndex: _tabIndex,
                 backgroundColor: FudColors.surface,
                 indicatorColor: FudColors.primaryContainer,
-                onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+                onDestinationSelected: (idx) {
+                  setState(() => _tabIndex = idx);
+                  if (idx == 2 || idx == 3) {
+                    ref.read(fudSocketClientProvider).requestWalletCheck();
+                    ref.invalidate(studentWalletProvider);
+                  }
+                },
                 destinations: const [
                   NavigationDestination(
                     icon: Icon(Icons.two_wheeler_outlined),
@@ -95,14 +111,19 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
                     label: 'Ride',
                   ),
                   NavigationDestination(
-                    icon: Icon(Icons.receipt_long_outlined),
-                    selectedIcon: Icon(Icons.receipt_long, color: FudColors.primary),
+                    icon: Icon(Icons.history_outlined),
+                    selectedIcon: Icon(Icons.history, color: FudColors.primary),
                     label: 'Trips',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.account_balance_wallet_outlined),
                     selectedIcon: Icon(Icons.account_balance_wallet, color: FudColors.primary),
                     label: 'Wallet',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.receipt_long_outlined),
+                    selectedIcon: Icon(Icons.receipt_long, color: FudColors.primary),
+                    label: 'Txns',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.shield_outlined),

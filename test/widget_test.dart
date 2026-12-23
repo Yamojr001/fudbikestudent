@@ -109,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('Send Email OTP'), findsOneWidget);
+    expect(find.text('Continue with Email / PIN'), findsOneWidget);
   });
 
   testWidgets('StudentIdVerificationScreen switches between FUD Reg Number and NIN',

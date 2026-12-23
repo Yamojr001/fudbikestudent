@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../auth/domain/student_auth_controller.dart';
 import '../../profile/presentation/student_profile_screen.dart';
 
 /// Matches Stitch screen: `Student — Safety Center`.
@@ -73,6 +74,7 @@ class StudentSafetyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(studentProfileProvider);
+    final auth = ref.watch(studentAuthProvider);
 
     return Scaffold(
       backgroundColor: FudColors.background,
@@ -147,6 +149,13 @@ class StudentSafetyScreen extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+
+          // Login PIN & Biometrics (Fingerprint / Face ID) right in Safety Center
+          FudSecurityLoginCard(
+            hasPin: auth.user?.hasPin ?? false,
+            onPinSaved: () => ref.read(studentAuthProvider.notifier).markPinConfigured(),
           ),
           const SizedBox(height: 16),
 

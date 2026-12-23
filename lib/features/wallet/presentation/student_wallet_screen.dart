@@ -228,7 +228,28 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
               ),
               const SizedBox(height: 20),
 
-              Text('Recent Transactions', style: FudTypography.titleMd()),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Recent Transactions', style: FudTypography.titleMd()),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const FudTransactionsScreen(
+                            title: 'Student Transactions',
+                            isBiker: false,
+                          ),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      'View All',
+                      style: FudTypography.labelSm(color: FudColors.primary),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 10),
 
               if (wallet.transactions.isEmpty)

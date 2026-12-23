@@ -13,11 +13,14 @@ class StudentSignInScreen extends ConsumerStatefulWidget {
 class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
   final _emailController = TextEditingController();
   final _otpController = TextEditingController();
+  final _pinController = TextEditingController();
+  bool _prefilledEmail = false;
 
   @override
   void dispose() {
     _emailController.dispose();
     _otpController.dispose();
+    _pinController.dispose();
     super.dispose();
   }
 
@@ -25,7 +28,17 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(studentAuthProvider);
     final controller = ref.read(studentAuthProvider.notifier);
+
+    if (!_prefilledEmail &&
+        _emailController.text.isEmpty &&
+        auth.rememberedEmail != null &&
+        auth.rememberedEmail!.isNotEmpty) {
+      _prefilledEmail = true;
+      _emailController.text = auth.rememberedEmail!;
+    }
+
     final awaitingOtp = auth.otpSentToEmail != null;
+    final awaitingPin = auth.pinLoginEmail != null;
 
     return Scaffold(
       backgroundColor: FudColors.background,
@@ -36,7 +49,6 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 8),
-              // Brand header matching Stitch Student Sign Up
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -69,7 +81,7 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
               Text('Join FUD Bike', style: FudTypography.headlineMd()),
               const SizedBox(height: 4),
               Text(
-                'Sign in with Google or your email OTP to ride safely across Federal University Dutse.',
+                'Returning students sign in with their Login PIN. New accounts verify once with Email OTP or Google.',
                 style: FudTypography.bodySm(),
               ),
               const SizedBox(height: 20),
@@ -90,7 +102,6 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
                 const SizedBox(height: 16),
               ],
 
-              // Continue with Google
               SizedBox(
                 height: 48,
                 child: OutlinedButton.icon(
@@ -106,30 +117,73 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
                   const Expanded(child: Divider(color: FudColors.outlineVariant)),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text('Or sign in with Email OTP', style: FudTypography.labelSm()),
+                    child: Text('Or sign in with PIN / Email', style: FudTypography.labelSm()),
                   ),
                   const Expanded(child: Divider(color: FudColors.outlineVariant)),
                 ],
               ),
               const SizedBox(height: 16),
 
-              // Email & OTP card
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Email Address', style: FudTypography.labelMd()),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Email Address', style: FudTypography.labelMd()),
+                          if (awaitingPin || awaitingOtp)
+                            TextButton(
+                              onPressed: () {
+                                _otpController.clear();
+                                _pinController.clear();
+                                controller.resetSignInStep();
+                              },
+                              child: Text(
+                                'Change Email',
+                                style: FudTypography.labelSm(color: FudColors.primary),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       TextField(
                         controller: _emailController,
+                        enabled: !awaitingPin && !awaitingOtp,
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.done,
                         decoration: const InputDecoration(
                           hintText: 'student@fud.edu.ng',
                         ),
                       ),
+
+                      if (awaitingPin) ...[
+                        const SizedBox(height: 14),
+                        Text(
+                          'Enter Login PIN for ${auth.pinLoginEmail}',
+                          style: FudTypography.labelMd(color: FudColors.primary),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _pinController,
+                          keyboardType: TextInputType.number,
+                          obscureText: true,
+                          maxLength: 6,
+                          decoration: const InputDecoration(
+                            hintText: '4–6 digit Login PIN',
+                            counterText: '',
+                          ),
+                          onSubmitted: (_) {
+                            controller.loginWithPin(
+                              auth.pinLoginEmail!,
+                              _pinController.text.trim(),
+                            );
+                          },
+                        ),
+                      ],
+
                       if (awaitingOtp) ...[
                         const SizedBox(height: 14),
                         Text(
@@ -147,20 +201,42 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
                           ),
                         ),
                       ],
+
                       const SizedBox(height: 16),
                       FudPrimaryButton(
-                        label: awaitingOtp ? 'Verify Code & Continue' : 'Send Email OTP',
+                        label: awaitingPin
+                            ? 'Sign In with PIN'
+                            : awaitingOtp
+                                ? 'Verify Code & Continue'
+                                : 'Continue with Email / PIN',
                         isLoading: auth.isSubmitting,
                         onPressed: () {
                           final email = _emailController.text.trim();
                           if (email.isEmpty) return;
-                          if (awaitingOtp) {
+                          if (awaitingPin) {
+                            controller.loginWithPin(auth.pinLoginEmail!, _pinController.text.trim());
+                          } else if (awaitingOtp) {
                             controller.verifyEmailOtp(email, _otpController.text.trim());
                           } else {
-                            controller.requestEmailOtp(email);
+                            controller.continueWithEmail(email);
                           }
                         },
                       ),
+
+                      if (awaitingPin) ...[
+                        const SizedBox(height: 8),
+                        Center(
+                          child: TextButton(
+                            onPressed: auth.isSubmitting
+                                ? null
+                                : () => controller.requestEmailOtp(auth.pinLoginEmail!),
+                            child: Text(
+                              'Forgot PIN? Send Email OTP instead',
+                              style: FudTypography.labelSm(color: FudColors.onSurfaceVariant),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
