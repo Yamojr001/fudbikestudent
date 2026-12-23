@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import 'package:geolocator/geolocator.dart';
@@ -8,10 +9,15 @@ class StudentHomeState {
   const StudentHomeState({
     this.isLoading = true,
     this.isRequesting = false,
+    this.isLocatingUser = false,
     this.zones = const [],
     this.places = const [],
     this.nearbyBikes = const [],
-    this.pickupLabel = 'Faculty of Computing',
+    this.userLocation,
+    this.userAccuracyMeters,
+    this.locationStatusMessage,
+    this.hasCustomPickup = false,
+    this.pickupLabel = 'Locating your GPS...',
     this.pickupPoint = FudCampusMap.fudCampusCenter,
     this.originPlace,
     this.originZoneId,
@@ -27,9 +33,14 @@ class StudentHomeState {
 
   final bool isLoading;
   final bool isRequesting;
+  final bool isLocatingUser;
   final List<CampusZone> zones;
   final List<CampusPlace> places;
   final List<NearbyBikeMarker> nearbyBikes;
+  final LatLng? userLocation;
+  final double? userAccuracyMeters;
+  final String? locationStatusMessage;
+  final bool hasCustomPickup;
   final String pickupLabel;
   final LatLng pickupPoint;
   final CampusPlace? originPlace;
@@ -55,9 +66,14 @@ class StudentHomeState {
   StudentHomeState copyWith({
     bool? isLoading,
     bool? isRequesting,
+    bool? isLocatingUser,
     List<CampusZone>? zones,
     List<CampusPlace>? places,
     List<NearbyBikeMarker>? nearbyBikes,
+    LatLng? userLocation,
+    double? userAccuracyMeters,
+    String? locationStatusMessage,
+    bool? hasCustomPickup,
     String? pickupLabel,
     LatLng? pickupPoint,
     CampusPlace? originPlace,
@@ -72,15 +88,22 @@ class StudentHomeState {
     String? errorMessage,
     bool clearOriginPlace = false,
     bool clearDestinationPlace = false,
+    bool clearLocationStatus = false,
     bool clearError = false,
     bool clearQuote = false,
   }) {
     return StudentHomeState(
       isLoading: isLoading ?? this.isLoading,
       isRequesting: isRequesting ?? this.isRequesting,
+      isLocatingUser: isLocatingUser ?? this.isLocatingUser,
       zones: zones ?? this.zones,
       places: places ?? this.places,
       nearbyBikes: nearbyBikes ?? this.nearbyBikes,
+      userLocation: userLocation ?? this.userLocation,
+      userAccuracyMeters: userAccuracyMeters ?? this.userAccuracyMeters,
+      locationStatusMessage:
+          clearLocationStatus ? null : (locationStatusMessage ?? this.locationStatusMessage),
+      hasCustomPickup: hasCustomPickup ?? this.hasCustomPickup,
       pickupLabel: pickupLabel ?? this.pickupLabel,
       pickupPoint: pickupPoint ?? this.pickupPoint,
       originPlace: clearOriginPlace ? null : (originPlace ?? this.originPlace),
@@ -103,30 +126,164 @@ typedef CampusGpsFetcher = Future<LatLng?> Function();
 class StudentHomeController extends StateNotifier<StudentHomeState> {
   StudentHomeController({
     required this.repository,
-    CampusGpsFetcher? gpsFetcher,
-  })  : _gpsFetcher = gpsFetcher ?? _defaultGpsFetcher,
-        super(const StudentHomeState());
+    this.gpsFetcher,
+    this.enableLocationStream = true,
+  }) : super(const StudentHomeState());
 
   final CampusBookingRepository repository;
-  final CampusGpsFetcher _gpsFetcher;
+  final CampusGpsFetcher? gpsFetcher;
+  final bool enableLocationStream;
+  StreamSubscription<Position>? _gpsSub;
 
-  static Future<LatLng?> _defaultGpsFetcher() async {
-    final permission = await Geolocator.checkPermission();
-    if (permission != LocationPermission.always &&
-        permission != LocationPermission.whileInUse) {
+  Future<({LatLng point, double? accuracy})?> _acquireLiveDeviceGps({
+    bool openSettingsIfBlocked = false,
+  }) async {
+    if (gpsFetcher != null) {
+      final point = await gpsFetcher!();
+      return point == null ? null : (point: point, accuracy: 8.0);
+    }
+
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      state = state.copyWith(
+        locationStatusMessage: 'Device GPS is turned off — tap to enable Location.',
+      );
+      if (openSettingsIfBlocked) {
+        await Geolocator.openLocationSettings();
+      }
       return null;
     }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied) {
+      state = state.copyWith(
+        locationStatusMessage: 'Location permission denied — tap to allow live GPS.',
+      );
+      return null;
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      state = state.copyWith(
+        locationStatusMessage: 'Location blocked in settings — tap to open App Settings.',
+      );
+      if (openSettingsIfBlocked) {
+        await Geolocator.openAppSettings();
+      }
+      return null;
+    }
+
+    state = state.copyWith(clearLocationStatus: true);
+
+    // Try last known position for instant 0ms centering while waiting for high-accuracy fix
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null && mounted) {
+        final instantPoint = LatLng(lastKnown.latitude, lastKnown.longitude);
+        state = state.copyWith(
+          userLocation: instantPoint,
+          userAccuracyMeters: lastKnown.accuracy,
+          pickupPoint: state.hasCustomPickup ? state.pickupPoint : instantPoint,
+        );
+      }
+    } catch (_) {}
+
     final pos = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.bestForNavigation,
-        timeLimit: Duration(seconds: 6),
+        timeLimit: Duration(seconds: 12),
       ),
     );
-    return LatLng(pos.latitude, pos.longitude);
+    return (point: LatLng(pos.latitude, pos.longitude), accuracy: pos.accuracy);
+  }
+
+  void _startLiveGpsStream() {
+    if (!enableLocationStream || gpsFetcher != null || _gpsSub != null) return;
+    _gpsSub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 5,
+      ),
+    ).listen(
+      (pos) {
+        if (!mounted) return;
+        final livePoint = LatLng(pos.latitude, pos.longitude);
+        state = state.copyWith(
+          userLocation: livePoint,
+          userAccuracyMeters: pos.accuracy,
+          pickupPoint: state.hasCustomPickup ? state.pickupPoint : livePoint,
+          clearLocationStatus: true,
+        );
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> refreshLiveLocation() async {
+    state = state.copyWith(isLocatingUser: true, clearError: true);
+    try {
+      final fix = await _acquireLiveDeviceGps(openSettingsIfBlocked: true);
+      if (fix == null) {
+        state = state.copyWith(isLocatingUser: false);
+        return;
+      }
+
+      _startLiveGpsStream();
+
+      CampusPlace? snappedOrigin;
+      String? originZoneId = state.originZoneId;
+      var pickupLabel =
+          'My Location (${fix.point.latitude.toStringAsFixed(4)}, ${fix.point.longitude.toStringAsFixed(4)})';
+
+      try {
+        final nearest = await repository.snapNearestPlace(
+          lat: fix.point.latitude,
+          lng: fix.point.longitude,
+        );
+        originZoneId = nearest.zone?.id ?? nearest.place.zoneId;
+        if (nearest.distanceMeters <= 120) {
+          snappedOrigin = nearest.place;
+          pickupLabel = nearest.place.name;
+        } else if (nearest.zone != null && nearest.distanceMeters <= 15000) {
+          pickupLabel = 'My Location (${nearest.zone!.name})';
+        }
+      } catch (_) {}
+
+      List<NearbyBikeMarker> nearby = state.nearbyBikes;
+      try {
+        nearby = await repository.listNearbyBikes(
+          lat: fix.point.latitude,
+          lng: fix.point.longitude,
+        );
+      } catch (_) {}
+
+      state = state.copyWith(
+        isLocatingUser: false,
+        userLocation: fix.point,
+        userAccuracyMeters: fix.accuracy,
+        hasCustomPickup: false,
+        pickupPoint: fix.point,
+        pickupLabel: pickupLabel,
+        originPlace: snappedOrigin,
+        clearOriginPlace: snappedOrigin == null,
+        originZoneId: originZoneId,
+        nearbyBikes: nearby,
+        clearLocationStatus: true,
+      );
+      await _refreshQuotes();
+    } catch (_) {
+      state = state.copyWith(
+        isLocatingUser: false,
+        locationStatusMessage: 'Could not get GPS fix yet — step outdoors or tap GPS again.',
+      );
+    }
   }
 
   Future<void> loadCampusData() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(isLoading: true, isLocatingUser: true, clearError: true);
     try {
       final places = await repository.listCampusPlaces();
       List<CampusZone> zones = const [];
@@ -138,30 +295,37 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       var pickupLabel = places.isNotEmpty ? places.first.name : 'Faculty of Computing';
       CampusPlace? snappedOrigin = places.isNotEmpty ? places.first : null;
       String? originZoneId = snappedOrigin?.zoneId;
+      LatLng? userLocation;
+      double? userAccuracyMeters;
 
-      // Attempt high-accuracy GPS pickup auto-fill (supports BOTH campus & off-campus student lodges)
+      // Actively request permission and lock onto the user's real live GPS location
       try {
-        final gpsPoint = await _gpsFetcher();
-        if (gpsPoint != null) {
-          pickupPoint = gpsPoint;
+        final fix = await _acquireLiveDeviceGps(openSettingsIfBlocked: false);
+        if (fix != null) {
+          userLocation = fix.point;
+          userAccuracyMeters = fix.accuracy;
+          pickupPoint = fix.point;
+          _startLiveGpsStream();
+
           final nearest = await repository.snapNearestPlace(
-            lat: gpsPoint.latitude,
-            lng: gpsPoint.longitude,
+            lat: fix.point.latitude,
+            lng: fix.point.longitude,
           );
           originZoneId = nearest.zone?.id ?? nearest.place.zoneId;
           if (nearest.distanceMeters <= 120) {
             snappedOrigin = nearest.place;
             pickupLabel = nearest.place.name;
-          } else {
-            // Preserve the student's actual off-campus or custom GPS coordinates & label by zone
+          } else if (nearest.zone != null && nearest.distanceMeters <= 15000) {
             snappedOrigin = null;
-            pickupLabel = nearest.zone != null
-                ? 'My Location (${nearest.zone!.name})'
-                : 'My Location (Off-Campus GPS)';
+            pickupLabel = 'My Location (${nearest.zone!.name})';
+          } else {
+            snappedOrigin = null;
+            pickupLabel =
+                'My Location (${fix.point.latitude.toStringAsFixed(4)}, ${fix.point.longitude.toStringAsFixed(4)})';
           }
         }
       } catch (_) {
-        // Gracefully fall back to seeded campus center if GPS is disabled or indoors
+        // Gracefully fall back if GPS is temporarily unavailable
       }
 
       final nearby = await repository.listNearbyBikes(
@@ -172,9 +336,13 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       final defaultDest = places.where((p) => p.id != snappedOrigin?.id).firstOrNull;
       state = state.copyWith(
         isLoading: false,
+        isLocatingUser: false,
         zones: zones,
         places: places,
         nearbyBikes: nearby,
+        userLocation: userLocation,
+        userAccuracyMeters: userAccuracyMeters,
+        hasCustomPickup: false,
         pickupPoint: pickupPoint,
         pickupLabel: pickupLabel,
         originPlace: snappedOrigin,
@@ -190,6 +358,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     } catch (_) {
       state = state.copyWith(
         isLoading: false,
+        isLocatingUser: false,
         errorMessage: 'Could not load FUD campus & off-campus places. Pull or tap Retry.',
       );
     }
@@ -226,6 +395,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     }
 
     state = state.copyWith(
+      hasCustomPickup: true,
       pickupLabel: nextLabel,
       pickupPoint: nextCoords,
       originPlace: resolvedOrigin,
@@ -350,6 +520,12 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       activeQuote: activeQuote,
       clearQuote: activeQuote == null,
     );
+  }
+
+  @override
+  void dispose() {
+    _gpsSub?.cancel();
+    super.dispose();
   }
 }
 

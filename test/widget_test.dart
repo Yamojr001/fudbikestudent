@@ -149,6 +149,7 @@ void main() {
             (ref) => StudentHomeController(
               repository: fakeRepo,
               gpsFetcher: () async => null,
+              enableLocationStream: false,
             ),
           ),
         ],

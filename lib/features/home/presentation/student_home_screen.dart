@@ -76,6 +76,10 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                 zones: home.zones,
                 places: home.places,
                 nearbyBikes: home.nearbyBikes,
+                userLocation: home.userLocation,
+                userAccuracyMeters: home.userAccuracyMeters,
+                isLocatingUser: home.isLocatingUser,
+                onRequestCurrentLocation: controller.refreshLiveLocation,
                 pickupPoint: home.pickupPoint,
                 dropoffPoint: home.dropoffPoint ??
                     (home.destinationPlace != null
@@ -102,6 +106,52 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                   }
                 },
               ),
+              if (home.locationStatusMessage != null || home.userAccuracyMeters != null)
+                Positioned(
+                  left: 12,
+                  top: 58,
+                  child: GestureDetector(
+                    onTap: controller.refreshLiveLocation,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: home.locationStatusMessage != null
+                            ? FudColors.warningContainer
+                            : FudColors.surface,
+                        borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                        border: Border.all(
+                          color: home.locationStatusMessage != null
+                              ? FudColors.warning
+                              : FudColors.outlineVariant,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            home.locationStatusMessage != null
+                                ? Icons.location_disabled
+                                : Icons.gps_fixed,
+                            size: 14,
+                            color: home.locationStatusMessage != null
+                                ? FudColors.onWarningContainer
+                                : const Color(0xFF1A73E8),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            home.locationStatusMessage ??
+                                'Live GPS ±${home.userAccuracyMeters!.round()}m',
+                            style: FudTypography.labelSm(
+                              color: home.locationStatusMessage != null
+                                  ? FudColors.onWarningContainer
+                                  : FudColors.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // Floating bottom-left map pin mode toggle (Pickup vs Off-Campus / Custom Drop-off)
               Positioned(
                 left: 12,
@@ -244,9 +294,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                               color: FudColors.primary,
                             ),
                             suffixIcon: IconButton(
-                              tooltip: 'Refresh GPS pickup',
+                              tooltip: 'Use my live GPS location',
                               icon: const Icon(Icons.my_location, size: 18),
-                              onPressed: controller.loadCampusData,
+                              onPressed: controller.refreshLiveLocation,
                             ),
                           ),
                         ),
