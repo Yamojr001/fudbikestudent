@@ -127,14 +127,71 @@ typedef CampusGpsFetcher = Future<LatLng?> Function();
 class StudentHomeController extends StateNotifier<StudentHomeState> {
   StudentHomeController({
     required this.repository,
+    this.socketClient,
     this.gpsFetcher,
     this.enableLocationStream = true,
-  }) : super(const StudentHomeState());
+  }) : super(const StudentHomeState()) {
+    if (socketClient != null) {
+      _socketStatusSub = socketClient!.statusStream.listen((status) {
+        if (status == SocketConnectionStatus.connected && state.userLocation != null) {
+          _emitAnonymousPresencePing(
+            state.userLocation!,
+            accuracyMeters: state.userAccuracyMeters,
+            force: true,
+          );
+        }
+      });
+    }
+  }
 
   final CampusBookingRepository repository;
+  final FudSocketClient? socketClient;
   final CampusGpsFetcher? gpsFetcher;
   final bool enableLocationStream;
   StreamSubscription<Position>? _gpsSub;
+  StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
+  DateTime? _lastPresencePingAt;
+
+  void _emitAnonymousPresencePing(
+    LatLng point, {
+    double? accuracyMeters,
+    double speedMps = 0,
+    double headingDeg = 0,
+    bool force = false,
+  }) {
+    final socket = socketClient;
+    if (socket == null) return;
+
+    final now = DateTime.now();
+    if (!force &&
+        _lastPresencePingAt != null &&
+        now.difference(_lastPresencePingAt!) < const Duration(seconds: 6)) {
+      return;
+    }
+
+    final safeAccuracy = (accuracyMeters ?? 25.0).clamp(1.0, 5000.0).toDouble();
+    final safeSpeed = speedMps.isFinite ? speedMps.clamp(0.0, 60.0).toDouble() : 0.0;
+    final safeHeading = headingDeg.isFinite ? headingDeg.clamp(0.0, 360.0).toDouble() : 0.0;
+
+    final sample = MotionSample(
+      latitude: point.latitude,
+      longitude: point.longitude,
+      accuracyMeters: safeAccuracy,
+      speedMps: safeSpeed,
+      headingDeg: safeHeading,
+      motionState: safeSpeed >= 0.7 ? MotionState.moving : MotionState.stationary,
+      recordedAt: now.toUtc(),
+    );
+
+    final sent = socket.emitLocationUpdate(sample);
+    if (sent) {
+      _lastPresencePingAt = now;
+    } else {
+      // Fallback to REST telemetry batch if socket is still handshaking or blocked on campus Wi-Fi
+      _lastPresencePingAt = now;
+      unawaited(repository.apiClient.uploadMotionBatch([sample]).catchError((_) {}));
+    }
+  }
 
   Future<({LatLng point, double? accuracy})?> _acquireLiveDeviceGps({
     bool openSettingsIfBlocked = false,
@@ -195,6 +252,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
             userAccuracyMeters: bestFix.accuracy,
             pickupPoint: state.hasCustomPickup ? state.pickupPoint : bestFix.point,
           );
+          _emitAnonymousPresencePing(bestFix.point, accuracyMeters: bestFix.accuracy, force: true);
         }
       }
     } catch (_) {}
@@ -218,6 +276,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
           userAccuracyMeters: bestFix.accuracy,
           pickupPoint: state.hasCustomPickup ? state.pickupPoint : bestFix.point,
         );
+        _emitAnonymousPresencePing(bestFix.point, accuracyMeters: bestFix.accuracy);
       }
     } catch (_) {
       // Android fallback via platform LocationManager if Fused provider timed out
@@ -260,6 +319,12 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         pickupPoint: state.hasCustomPickup ? state.pickupPoint : refined,
         clearLocationStatus: true,
       );
+      _emitAnonymousPresencePing(
+        refined,
+        accuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+        speedMps: pos.speed,
+        headingDeg: pos.heading,
+      );
     } catch (_) {
       // Keep the coarse/network location already shown on the map
     }
@@ -287,6 +352,12 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
           userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
           pickupPoint: state.hasCustomPickup ? state.pickupPoint : livePoint,
           clearLocationStatus: true,
+        );
+        _emitAnonymousPresencePing(
+          livePoint,
+          accuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+          speedMps: pos.speed,
+          headingDeg: pos.heading,
         );
       },
       onError: (_) {},
@@ -596,11 +667,15 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   @override
   void dispose() {
     _gpsSub?.cancel();
+    _socketStatusSub?.cancel();
     super.dispose();
   }
 }
 
 final studentHomeProvider =
     StateNotifierProvider<StudentHomeController, StudentHomeState>((ref) {
-  return StudentHomeController(repository: ref.watch(campusBookingRepositoryProvider));
+  return StudentHomeController(
+    repository: ref.watch(campusBookingRepositoryProvider),
+    socketClient: ref.watch(fudSocketClientProvider),
+  );
 });
