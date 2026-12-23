@@ -6,6 +6,10 @@ class CampusBookingRepository {
 
   final FudApiClient apiClient;
 
+  Future<List<CampusZone>> listCampusZones() {
+    return apiClient.listCampusZones();
+  }
+
   Future<List<CampusPlace>> listCampusPlaces({String? query}) {
     return apiClient.listCampusPlaces(query: query);
   }

@@ -27,6 +27,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
   final _pickupController = TextEditingController();
   final _destinationSearchController = TextEditingController();
   bool _pickingDestination = false;
+  bool _mapTapSetsDropoff = false;
 
   @override
   void initState() {
@@ -72,22 +73,62 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
             children: [
               FudCampusMap(
                 useNetworkTiles: widget.useNetworkMapTiles,
+                zones: home.zones,
                 places: home.places,
                 nearbyBikes: home.nearbyBikes,
                 pickupPoint: home.pickupPoint,
-                dropoffPoint: home.destinationPlace != null
-                    ? LatLng(home.destinationPlace!.lat, home.destinationPlace!.lng)
-                    : null,
+                dropoffPoint: home.dropoffPoint ??
+                    (home.destinationPlace != null
+                        ? LatLng(home.destinationPlace!.lat, home.destinationPlace!.lng)
+                        : null),
                 onPlaceSelected: (place) {
                   controller.selectDestination(place);
+                  _destinationSearchController.text = place.name;
                 },
                 onMapTap: (latLng) {
-                  controller.setCustomPickup(
-                    label:
-                        'Campus Pin (${latLng.latitude.toStringAsFixed(4)}, ${latLng.longitude.toStringAsFixed(4)})',
-                    coordinates: latLng,
-                  );
+                  final coordsLabel =
+                      '(${latLng.latitude.toStringAsFixed(4)}, ${latLng.longitude.toStringAsFixed(4)})';
+                  if (_mapTapSetsDropoff) {
+                    controller.setCustomDropoff(
+                      label: 'Drop-off Pin $coordsLabel',
+                      coordinates: latLng,
+                    );
+                    _destinationSearchController.text = 'Drop-off Pin $coordsLabel';
+                  } else {
+                    controller.setCustomPickup(
+                      label: 'Map Pin $coordsLabel',
+                      coordinates: latLng,
+                    );
+                  }
                 },
+              ),
+              // Floating bottom-left map pin mode toggle (Pickup vs Off-Campus / Custom Drop-off)
+              Positioned(
+                left: 12,
+                bottom: 12,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: FudColors.surface,
+                    borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                    border: Border.all(color: FudColors.outlineVariant),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _MapTapModeButton(
+                        label: 'Pin Pickup',
+                        active: !_mapTapSetsDropoff,
+                        onTap: () => setState(() => _mapTapSetsDropoff = false),
+                      ),
+                      _MapTapModeButton(
+                        label: 'Pin Drop-off',
+                        active: _mapTapSetsDropoff,
+                        onTap: () => setState(() => _mapTapSetsDropoff = true),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               // Floating Top Header (FUD BIKE + Nearby Bikes Pill)
               Positioned(
@@ -218,7 +259,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                           onChanged: (_) => setState(() => _pickingDestination = true),
                           decoration: InputDecoration(
                             labelText: 'Destination',
-                            hintText: home.destinationPlace?.name ?? 'Search faculty, gate, or hostel',
+                            hintText: home.dropoffLabel ??
+                                home.destinationPlace?.name ??
+                                'Search faculty, gate, hostel, or off-campus area',
                             prefixIcon: const Icon(
                               Icons.location_on,
                               size: 18,
@@ -393,7 +436,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                 Text(
                                   home.activeQuote != null
                                       ? 'Fixed fare • ₦0 student surcharge'
-                                      : 'Choose a campus destination',
+                                      : 'Choose campus or off-campus destination',
                                   style: FudTypography.bodySm(),
                                 ),
                                 if (home.activeQuote != null)
@@ -481,6 +524,38 @@ class _PaymentChip extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MapTapModeButton extends StatelessWidget {
+  const _MapTapModeButton({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? FudColors.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+        ),
+        child: Text(
+          label,
+          style: FudTypography.labelSm(
+            color: active ? FudColors.onPrimary : FudColors.onSurfaceVariant,
+          ),
         ),
       ),
     );
