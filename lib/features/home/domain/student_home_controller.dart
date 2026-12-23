@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import 'package:geolocator/geolocator.dart';
@@ -178,42 +179,112 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
 
     state = state.copyWith(clearLocationStatus: true);
 
-    // Try last known position for instant 0ms centering while waiting for high-accuracy fix
+    ({LatLng point, double? accuracy})? bestFix;
+
+    // Tier 0: instant last-known location (0ms, accepts any accuracy indoors or outdoors)
     try {
       final lastKnown = await Geolocator.getLastKnownPosition();
-      if (lastKnown != null && mounted) {
-        final instantPoint = LatLng(lastKnown.latitude, lastKnown.longitude);
-        state = state.copyWith(
-          userLocation: instantPoint,
-          userAccuracyMeters: lastKnown.accuracy,
-          pickupPoint: state.hasCustomPickup ? state.pickupPoint : instantPoint,
+      if (lastKnown != null) {
+        bestFix = (
+          point: LatLng(lastKnown.latitude, lastKnown.longitude),
+          accuracy: lastKnown.accuracy > 0 ? lastKnown.accuracy : null,
         );
+        if (mounted) {
+          state = state.copyWith(
+            userLocation: bestFix.point,
+            userAccuracyMeters: bestFix.accuracy,
+            pickupPoint: state.hasCustomPickup ? state.pickupPoint : bestFix.point,
+          );
+        }
       }
     } catch (_) {}
 
-    final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        timeLimit: Duration(seconds: 12),
-      ),
-    );
-    return (point: LatLng(pos.latitude, pos.longitude), accuracy: pos.accuracy);
+    // Tier 1: low-power/coarse fix (works deep indoors, on Wi-Fi/cell towers, and with
+    // Android "Approximate" permission — never drops low-accuracy locations)
+    try {
+      final lowPos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      bestFix = (
+        point: LatLng(lowPos.latitude, lowPos.longitude),
+        accuracy: lowPos.accuracy > 0 ? lowPos.accuracy : null,
+      );
+      if (mounted) {
+        state = state.copyWith(
+          userLocation: bestFix.point,
+          userAccuracyMeters: bestFix.accuracy,
+          pickupPoint: state.hasCustomPickup ? state.pickupPoint : bestFix.point,
+        );
+      }
+    } catch (_) {
+      // Android fallback via platform LocationManager if Fused provider timed out
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final lmPos = await Geolocator.getCurrentPosition(
+            locationSettings: AndroidSettings(
+              accuracy: LocationAccuracy.low,
+              forceLocationManager: true,
+              timeLimit: const Duration(seconds: 6),
+            ),
+          );
+          bestFix = (
+            point: LatLng(lmPos.latitude, lmPos.longitude),
+            accuracy: lmPos.accuracy > 0 ? lmPos.accuracy : null,
+          );
+        } catch (_) {}
+      }
+    }
+
+    // Tier 2: background high-accuracy refinement (upgrades precision without blocking coarse fix)
+    unawaited(_refineToHighAccuracyGps());
+
+    return bestFix;
+  }
+
+  Future<void> _refineToHighAccuracyGps() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (!mounted) return;
+      final refined = LatLng(pos.latitude, pos.longitude);
+      state = state.copyWith(
+        userLocation: refined,
+        userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+        pickupPoint: state.hasCustomPickup ? state.pickupPoint : refined,
+        clearLocationStatus: true,
+      );
+    } catch (_) {
+      // Keep the coarse/network location already shown on the map
+    }
   }
 
   void _startLiveGpsStream() {
     if (!enableLocationStream || gpsFetcher != null || _gpsSub != null) return;
-    _gpsSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 5,
-      ),
-    ).listen(
+    final LocationSettings settings = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.medium,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 4),
+          )
+        : const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            distanceFilter: 0,
+          );
+
+    _gpsSub = Geolocator.getPositionStream(locationSettings: settings).listen(
       (pos) {
         if (!mounted) return;
         final livePoint = LatLng(pos.latitude, pos.longitude);
         state = state.copyWith(
           userLocation: livePoint,
-          userAccuracyMeters: pos.accuracy,
+          userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
           pickupPoint: state.hasCustomPickup ? state.pickupPoint : livePoint,
           clearLocationStatus: true,
         );

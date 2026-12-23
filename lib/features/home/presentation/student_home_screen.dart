@@ -140,7 +140,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                           const SizedBox(width: 6),
                           Text(
                             home.locationStatusMessage ??
-                                'Live GPS ±${home.userAccuracyMeters!.round()}m',
+                                (home.userAccuracyMeters! >= 1000
+                                    ? 'Live Location ±${(home.userAccuracyMeters! / 1000).toStringAsFixed(1)}km'
+                                    : 'Live GPS ±${home.userAccuracyMeters!.round()}m'),
                             style: FudTypography.labelSm(
                               color: home.locationStatusMessage != null
                                   ? FudColors.onWarningContainer
