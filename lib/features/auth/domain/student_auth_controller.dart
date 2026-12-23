@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import '../data/student_auth_repository.dart';
@@ -156,6 +157,17 @@ class StudentAuthController extends StateNotifier<StudentAuthState> {
   }
 
   String _cleanError(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map && data['message'] != null) {
+        final msg = data['message'];
+        return msg is List ? msg.join(', ') : msg.toString();
+      }
+      if (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout) {
+        return 'Cannot reach FUD Bike API server. Make sure the backend is running.';
+      }
+    }
     final raw = error.toString();
     if (raw.contains('Exception: ')) return raw.replaceFirst('Exception: ', '');
     return 'Unable to complete request. Check your connection and try again.';
