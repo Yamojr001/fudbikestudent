@@ -18,7 +18,6 @@ class StudentWalletScreen extends ConsumerStatefulWidget {
 
 class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
     with WidgetsBindingObserver {
-  bool _pendingCheckoutReturn = false;
   StreamSubscription<Map<String, dynamic>>? _walletSocketSub;
 
   @override
@@ -52,8 +51,8 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _pendingCheckoutReturn) {
-      _pendingCheckoutReturn = false;
+    if (state == AppLifecycleState.resumed) {
+      ref.read(fudSocketClientProvider).requestWalletCheck();
       ref.invalidate(studentWalletProvider);
     }
   }
@@ -112,7 +111,6 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
                         .initWalletTopUp(selectedKobo);
                     final uri = Uri.parse(init.authorizationUrl);
                     if (await canLaunchUrl(uri)) {
-                      _pendingCheckoutReturn = true;
                       await launchUrl(uri, mode: LaunchMode.externalApplication);
                     }
                     if (context.mounted) {
@@ -169,7 +167,10 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
           onRetry: () => ref.invalidate(studentWalletProvider),
         ),
         data: (wallet) => RefreshIndicator(
-          onRefresh: () async => ref.invalidate(studentWalletProvider),
+          onRefresh: () async {
+            ref.read(fudSocketClientProvider).requestWalletCheck();
+            final _ = await ref.refresh(studentWalletProvider.future);
+          },
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
