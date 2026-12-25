@@ -49,7 +49,7 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await ref.read(fudAlertServiceProvider).ensureInitialized();
+      ref.read(fudAlertServiceProvider).ensureInitialized();
       await ref.read(studentAuthProvider.notifier).bootstrap();
       if (ref.read(studentAuthProvider).stage == StudentAuthStage.authenticated) {
         await ref.read(studentActiveTripProvider.notifier).hydrate();

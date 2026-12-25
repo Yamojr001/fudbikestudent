@@ -136,6 +136,12 @@ class StudentProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
 
+            // Ringtone Alert Sound Toggle + Preview
+            const FudRingtoneSettingsCard(
+              subtitle: 'Ring audibly when your driver accepts or arrives at pickup',
+            ),
+            const SizedBox(height: 14),
+
             // Account Details
             Card(
               child: Column(
