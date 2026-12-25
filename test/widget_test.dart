@@ -196,13 +196,16 @@ void main() {
     expect(find.text('₦150'), findsNothing);
     expect(find.text('1 bikes nearby'), findsOneWidget);
 
-    // Select a destination -> fixed fare + closest candidate riders appear
+    // Open Destination dropdown and select Faculty of Education -> fixed fare + closest riders + saved favorite appear
+    await tester.tap(find.text('Destination'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Faculty of Education'));
     await tester.pumpAndSettle();
 
     expect(find.text('₦150'), findsAtLeastNWidgets(1));
     expect(find.text('Sadiq Abubakar'), findsOneWidget);
     expect(find.text('4.9'), findsAtLeastNWidgets(1));
+    expect(find.text('Favorites & Most Visited'), findsOneWidget);
     expect(find.text('Request a Bike'), findsOneWidget);
   });
 

@@ -5,6 +5,7 @@ import 'package:fud_core/fud_core.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../data/campus_booking_repository.dart';
+import '../data/favorite_places_store.dart';
 
 class StudentHomeState {
   const StudentHomeState({
@@ -14,6 +15,8 @@ class StudentHomeState {
     this.isLoadingRiders = false,
     this.zones = const [],
     this.places = const [],
+    this.placeVisitCounts = const {},
+    this.pinnedPlaceIds = const {},
     this.nearbyBikes = const [],
     this.candidateRiders = const [],
     this.selectedBikerId,
@@ -41,6 +44,8 @@ class StudentHomeState {
   final bool isLoadingRiders;
   final List<CampusZone> zones;
   final List<CampusPlace> places;
+  final Map<String, int> placeVisitCounts;
+  final Set<String> pinnedPlaceIds;
   final List<NearbyBikeMarker> nearbyBikes;
   final List<CandidateRider> candidateRiders;
   final String? selectedBikerId;
@@ -96,6 +101,29 @@ class StudentHomeState {
     return combined;
   }
 
+  /// Places sorted with starred favorites first, then most visited, then alphabetical.
+  List<CampusPlace> get sortedDestinations {
+    final list = List<CampusPlace>.from(allDestinations);
+    list.sort((a, b) {
+      final aPinned = pinnedPlaceIds.contains(a.id) ? 1 : 0;
+      final bPinned = pinnedPlaceIds.contains(b.id) ? 1 : 0;
+      if (aPinned != bPinned) return bPinned - aPinned;
+      final aVisits = placeVisitCounts[a.id] ?? 0;
+      final bVisits = placeVisitCounts[b.id] ?? 0;
+      if (aVisits != bVisits) return bVisits - aVisits;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return list;
+  }
+
+  /// Auto-saved favorite places based on most visited + manually starred places.
+  List<CampusPlace> get favoritePlaces {
+    return sortedDestinations
+        .where((p) => pinnedPlaceIds.contains(p.id) || (placeVisitCounts[p.id] ?? 0) > 0)
+        .take(6)
+        .toList();
+  }
+
   List<CampusPlace> get quickPlaces {
     final all = allDestinations;
     final quick = all.where((p) => p.isQuickPick && p.id != originPlace?.id).toList();
@@ -110,6 +138,8 @@ class StudentHomeState {
     bool? isLoadingRiders,
     List<CampusZone>? zones,
     List<CampusPlace>? places,
+    Map<String, int>? placeVisitCounts,
+    Set<String>? pinnedPlaceIds,
     List<NearbyBikeMarker>? nearbyBikes,
     List<CandidateRider>? candidateRiders,
     String? selectedBikerId,
@@ -143,6 +173,8 @@ class StudentHomeState {
       isLoadingRiders: isLoadingRiders ?? this.isLoadingRiders,
       zones: zones ?? this.zones,
       places: places ?? this.places,
+      placeVisitCounts: placeVisitCounts ?? this.placeVisitCounts,
+      pinnedPlaceIds: pinnedPlaceIds ?? this.pinnedPlaceIds,
       nearbyBikes: nearbyBikes ?? this.nearbyBikes,
       candidateRiders: candidateRiders ?? this.candidateRiders,
       selectedBikerId: clearSelectedBiker ? null : (selectedBikerId ?? this.selectedBikerId),
@@ -173,6 +205,7 @@ typedef CampusGpsFetcher = Future<LatLng?> Function();
 class StudentHomeController extends StateNotifier<StudentHomeState> {
   StudentHomeController({
     required this.repository,
+    this.favoritePlacesStore,
     this.socketClient,
     this.gpsFetcher,
     this.enableLocationStream = true,
@@ -209,6 +242,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   }
 
   final CampusBookingRepository repository;
+  final FavoritePlacesStore? favoritePlacesStore;
   final FudSocketClient? socketClient;
   final CampusGpsFetcher? gpsFetcher;
   final bool enableLocationStream;
@@ -661,12 +695,17 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         lng: pickupPoint.longitude,
       );
 
+      final savedFavorites = await (favoritePlacesStore?.load() ??
+          Future.value(const FavoritePlacesData()));
+
       // Do NOT auto-select a destination or show prices until the passenger picks Pickup + Destination
       state = state.copyWith(
         isLoading: false,
         isLocatingUser: false,
         zones: zones,
         places: places,
+        placeVisitCounts: savedFavorites.visitCounts,
+        pinnedPlaceIds: savedFavorites.pinnedPlaceIds,
         nearbyBikes: nearby,
         candidateRiders: const [],
         clearSelectedBiker: true,
@@ -736,6 +775,61 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     }
   }
 
+  Future<void> toggleFavoritePlace(String placeId) async {
+    final store = favoritePlacesStore;
+    if (store != null) {
+      final updated = await store.togglePin(placeId);
+      if (mounted) {
+        state = state.copyWith(
+          placeVisitCounts: updated.visitCounts,
+          pinnedPlaceIds: updated.pinnedPlaceIds,
+        );
+      }
+      return;
+    }
+    final nextPinned = Set<String>.from(state.pinnedPlaceIds);
+    if (nextPinned.contains(placeId)) {
+      nextPinned.remove(placeId);
+    } else {
+      nextPinned.add(placeId);
+    }
+    state = state.copyWith(pinnedPlaceIds: nextPinned);
+  }
+
+  Future<void> _recordPlaceVisit(String placeId) async {
+    final store = favoritePlacesStore;
+    if (store != null) {
+      final updated = await store.recordVisit(placeId);
+      if (mounted) {
+        state = state.copyWith(
+          placeVisitCounts: updated.visitCounts,
+          pinnedPlaceIds: updated.pinnedPlaceIds,
+        );
+      }
+      return;
+    }
+    final nextVisits = Map<String, int>.from(state.placeVisitCounts);
+    nextVisits[placeId] = (nextVisits[placeId] ?? 0) + 1;
+    state = state.copyWith(placeVisitCounts: nextVisits);
+  }
+
+  /// Selects a campus or off-campus place from the searchable Pickup dropdown.
+  Future<void> selectPickupPlace(CampusPlace place) async {
+    state = state.copyWith(
+      hasCustomPickup: true,
+      pickupLabel: place.name,
+      pickupPoint: LatLng(place.lat, place.lng),
+      originPlace: place,
+      originZoneId: place.zoneId,
+      clearError: true,
+    );
+    unawaited(_recordPlaceVisit(place.id));
+    await _refreshQuotes();
+    if (state.resolvedDestinationZoneId != null) {
+      await _refreshCandidateRiders();
+    }
+  }
+
   Future<void> selectDestination(CampusPlace destination) async {
     state = state.copyWith(
       destinationPlace: destination,
@@ -745,6 +839,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       clearSelectedBiker: true,
       clearError: true,
     );
+    unawaited(_recordPlaceVisit(destination.id));
     await Future.wait([
       _refreshQuotes(),
       _refreshCandidateRiders(),
@@ -833,6 +928,12 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         preferredBikerId: state.selectedBikerId,
       );
       state = state.copyWith(isRequesting: false);
+      if (state.originPlace != null) {
+        unawaited(_recordPlaceVisit(state.originPlace!.id));
+      }
+      if (dest != null) {
+        unawaited(_recordPlaceVisit(dest.id));
+      }
       return trip;
     } catch (e) {
       state = state.copyWith(
@@ -886,6 +987,7 @@ final studentHomeProvider =
     StateNotifierProvider<StudentHomeController, StudentHomeState>((ref) {
   return StudentHomeController(
     repository: ref.watch(campusBookingRepositoryProvider),
+    favoritePlacesStore: ref.watch(favoritePlacesStoreProvider),
     socketClient: ref.watch(fudSocketClientProvider),
   );
 });

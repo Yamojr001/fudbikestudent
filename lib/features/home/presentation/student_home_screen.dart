@@ -27,8 +27,10 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
     with WidgetsBindingObserver {
   final _pickupController = TextEditingController();
   final _destinationSearchController = TextEditingController();
+  bool _pickingPickup = false;
   bool _pickingDestination = false;
   bool _mapTapSetsDropoff = false;
+  String? _mapPickPrompt;
 
   @override
   void initState() {
@@ -59,19 +61,32 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
     final home = ref.watch(studentHomeProvider);
     final controller = ref.read(studentHomeProvider.notifier);
 
-    if (_pickupController.text != home.pickupLabel && !FocusScope.of(context).hasFocus) {
+    if (_pickupController.text != home.pickupLabel && !_pickingPickup) {
       _pickupController.text = home.pickupLabel;
     }
 
-    final searchQuery = _destinationSearchController.text.trim().toLowerCase();
-    final allDestinations = home.allDestinations;
-    final filteredPlaces = searchQuery.isEmpty
-        ? allDestinations
-        : allDestinations
+    final sortedPlaces = home.sortedDestinations;
+    final pickupQuery = _pickingPickup ? _pickupController.text.trim().toLowerCase() : '';
+    final filteredPickupPlaces = pickupQuery.isEmpty
+        ? sortedPlaces
+        : sortedPlaces
             .where(
               (p) =>
-                  p.name.toLowerCase().contains(searchQuery) ||
-                  p.aliases.any((a) => a.toLowerCase().contains(searchQuery)),
+                  p.name.toLowerCase().contains(pickupQuery) ||
+                  (p.zone?.name.toLowerCase().contains(pickupQuery) ?? false) ||
+                  p.aliases.any((a) => a.toLowerCase().contains(pickupQuery)),
+            )
+            .toList();
+
+    final destQuery = _destinationSearchController.text.trim().toLowerCase();
+    final filteredDestPlaces = destQuery.isEmpty
+        ? sortedPlaces
+        : sortedPlaces
+            .where(
+              (p) =>
+                  p.name.toLowerCase().contains(destQuery) ||
+                  (p.zone?.name.toLowerCase().contains(destQuery) ?? false) ||
+                  p.aliases.any((a) => a.toLowerCase().contains(destQuery)),
             )
             .toList();
 
@@ -103,12 +118,38 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                         ? LatLng(home.destinationPlace!.lat, home.destinationPlace!.lng)
                         : null),
                 onPlaceSelected: (place) {
-                  controller.selectDestination(place);
-                  _destinationSearchController.text = place.name;
+                  if (_mapTapSetsDropoff) {
+                    controller.selectDestination(place);
+                    _destinationSearchController.text = place.name;
+                  } else if (_mapPickPrompt != null) {
+                    controller.selectPickupPlace(place);
+                    _pickupController.text = place.name;
+                  } else {
+                    controller.selectDestination(place);
+                    _destinationSearchController.text = place.name;
+                  }
+                  setState(() {
+                    _pickingPickup = false;
+                    _pickingDestination = false;
+                    _mapPickPrompt = null;
+                  });
                 },
                 onZoneSelected: (zone) {
-                  controller.selectZoneDestination(zone);
-                  _destinationSearchController.text = zone.name;
+                  if (_mapPickPrompt != null && !_mapTapSetsDropoff) {
+                    controller.setCustomPickup(
+                      label: zone.name,
+                      coordinates: LatLng(zone.centerLat, zone.centerLng),
+                    );
+                    _pickupController.text = zone.name;
+                  } else {
+                    controller.selectZoneDestination(zone);
+                    _destinationSearchController.text = zone.name;
+                  }
+                  setState(() {
+                    _pickingPickup = false;
+                    _pickingDestination = false;
+                    _mapPickPrompt = null;
+                  });
                 },
                 onMapTap: (latLng) {
                   final coordsLabel =
@@ -125,8 +166,42 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                       coordinates: latLng,
                     );
                   }
+                  setState(() {
+                    _pickingPickup = false;
+                    _pickingDestination = false;
+                    _mapPickPrompt = null;
+                  });
                 },
               ),
+              if (_mapPickPrompt != null)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 52,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: FudColors.primaryDark,
+                      borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.touch_app, size: 16, color: FudColors.accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _mapPickPrompt!,
+                            style: FudTypography.labelSm(color: FudColors.onPrimaryDark),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => setState(() => _mapPickPrompt = null),
+                          child: const Icon(Icons.close, size: 16, color: FudColors.onPrimaryDark),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (home.locationStatusMessage != null || home.userAccuracyMeters != null)
                 Positioned(
                   left: 12,
@@ -304,32 +379,106 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                           ),
                         ],
 
-                        // Editable Pickup Field (GPS autofilled, editable for indoor drift)
+                        // Searchable Pickup Field (Dropdown + Live GPS + Pick on Map)
                         TextField(
                           controller: _pickupController,
-                          onSubmitted: (val) => controller.setCustomPickup(label: val),
-                          onChanged: (val) => controller.setCustomPickup(label: val),
+                          onTap: () => setState(() {
+                            _pickingPickup = true;
+                            _pickingDestination = false;
+                            _pickupController.selection = TextSelection(
+                              baseOffset: 0,
+                              extentOffset: _pickupController.text.length,
+                            );
+                          }),
+                          onSubmitted: (val) {
+                            if (val.trim().isNotEmpty) {
+                              controller.setCustomPickup(label: val.trim());
+                            }
+                            setState(() => _pickingPickup = false);
+                          },
+                          onChanged: (_) => setState(() {
+                            _pickingPickup = true;
+                            _pickingDestination = false;
+                          }),
                           decoration: InputDecoration(
                             labelText: 'Pickup (GPS — Editable)',
+                            hintText: 'Search pickup place or pick on map',
                             prefixIcon: const Icon(
                               Icons.radio_button_checked,
                               size: 18,
                               color: FudColors.primary,
                             ),
-                            suffixIcon: IconButton(
-                              tooltip: 'Use my live GPS location',
-                              icon: const Icon(Icons.my_location, size: 18),
-                              onPressed: controller.refreshLiveLocation,
+                            suffixIcon: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_pickingPickup)
+                                  IconButton(
+                                    tooltip: 'Close pickup list',
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed: () {
+                                      _pickupController.text = home.pickupLabel;
+                                      setState(() => _pickingPickup = false);
+                                    },
+                                  )
+                                else
+                                  IconButton(
+                                    tooltip: 'Use my live GPS location',
+                                    icon: const Icon(Icons.my_location, size: 18),
+                                    onPressed: controller.refreshLiveLocation,
+                                  ),
+                              ],
                             ),
                           ),
                         ),
+
+                        if (_pickingPickup) ...[
+                          const SizedBox(height: 6),
+                          _PlacesDropdownPanel(
+                            places: filteredPickupPlaces,
+                            visitCounts: home.placeVisitCounts,
+                            pinnedPlaceIds: home.pinnedPlaceIds,
+                            showUseGpsAction: true,
+                            mapActionLabel: 'Pick Pickup on Map',
+                            onUseGps: () {
+                              setState(() {
+                                _pickingPickup = false;
+                                _mapPickPrompt = null;
+                              });
+                              controller.refreshLiveLocation();
+                            },
+                            onPickOnMap: () {
+                              FocusScope.of(context).unfocus();
+                              setState(() {
+                                _pickingPickup = false;
+                                _mapTapSetsDropoff = false;
+                                _mapPickPrompt = 'Tap anywhere on the map above to pin Pickup';
+                              });
+                            },
+                            onToggleFavorite: controller.toggleFavoritePlace,
+                            onSelectPlace: (place) {
+                              FocusScope.of(context).unfocus();
+                              controller.selectPickupPlace(place);
+                              _pickupController.text = place.name;
+                              setState(() {
+                                _pickingPickup = false;
+                                _mapPickPrompt = null;
+                              });
+                            },
+                          ),
+                        ],
                         const SizedBox(height: 10),
 
-                        // Destination Search Field
+                        // Searchable Destination Field (Dropdown + Pick on Map)
                         TextField(
                           controller: _destinationSearchController,
-                          onTap: () => setState(() => _pickingDestination = true),
-                          onChanged: (_) => setState(() => _pickingDestination = true),
+                          onTap: () => setState(() {
+                            _pickingDestination = true;
+                            _pickingPickup = false;
+                          }),
+                          onChanged: (_) => setState(() {
+                            _pickingDestination = true;
+                            _pickingPickup = false;
+                          }),
                           decoration: InputDecoration(
                             labelText: 'Destination',
                             hintText: home.dropoffLabel ??
@@ -348,130 +497,132 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                                       setState(() => _pickingDestination = false);
                                     },
                                   )
-                                : const Icon(Icons.search, size: 18),
+                                : const Icon(Icons.keyboard_arrow_down, size: 20),
                           ),
                         ),
 
                         if (_pickingDestination) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            constraints: const BoxConstraints(maxHeight: 160),
-                            decoration: BoxDecoration(
-                              color: FudColors.background,
-                              borderRadius: BorderRadius.circular(FudTheme.radiusMd),
-                              border: Border.all(color: FudColors.outlineVariant),
-                            ),
-                            child: filteredPlaces.isEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Text(
-                                      'No campus place matches that search.',
-                                      style: FudTypography.bodySm(),
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    shrinkWrap: true,
-                                    itemCount: filteredPlaces.length,
-                                    separatorBuilder: (_, _) =>
-                                        const Divider(height: 1, color: FudColors.outlineVariant),
-                                    itemBuilder: (context, index) {
-                                      final place = filteredPlaces[index];
-                                      return ListTile(
-                                        dense: true,
-                                        leading: const Icon(
-                                          Icons.location_on,
-                                          size: 18,
-                                          color: FudColors.primary,
-                                        ),
-                                        title: Text(place.name, style: FudTypography.labelMd()),
-                                        subtitle: Text(
-                                          place.zone?.name ?? place.category,
-                                          style: FudTypography.bodySm(),
-                                        ),
-                                        onTap: () {
-                                          controller.selectDestination(place);
-                                          _destinationSearchController.text = place.name;
-                                          setState(() => _pickingDestination = false);
-                                        },
-                                      );
-                                    },
-                                  ),
+                          const SizedBox(height: 6),
+                          _PlacesDropdownPanel(
+                            places: filteredDestPlaces,
+                            visitCounts: home.placeVisitCounts,
+                            pinnedPlaceIds: home.pinnedPlaceIds,
+                            showUseGpsAction: false,
+                            mapActionLabel: 'Pick Destination on Map',
+                            onPickOnMap: () {
+                              FocusScope.of(context).unfocus();
+                              setState(() {
+                                _pickingDestination = false;
+                                _mapTapSetsDropoff = true;
+                                _mapPickPrompt =
+                                    'Tap anywhere on the map above to pin Destination';
+                              });
+                            },
+                            onToggleFavorite: controller.toggleFavoritePlace,
+                            onSelectPlace: (place) {
+                              FocusScope.of(context).unfocus();
+                              controller.selectDestination(place);
+                              _destinationSearchController.text = place.name;
+                              setState(() {
+                                _pickingDestination = false;
+                                _mapPickPrompt = null;
+                              });
+                            },
                           ),
                         ],
-                        const SizedBox(height: 12),
 
-                        // 2x2 Quick Campus Destinations (prices appear only after Pickup + Destination are selected)
-                        if (home.quickPlaces.isNotEmpty)
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: home.quickPlaces.length,
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              mainAxisSpacing: 8,
-                              crossAxisSpacing: 8,
-                              childAspectRatio: 2.75,
-                            ),
-                            itemBuilder: (context, index) {
-                              final place = home.quickPlaces[index];
-                              final selected = home.destinationPlace?.id == place.id;
+                        // Saved Favorites & Most Visited Places (auto-learned from passenger's rides)
+                        if (home.favoritePlaces.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Favorites & Most Visited', style: FudTypography.labelSm()),
+                              Text(
+                                _pickingPickup ? 'Tap for Pickup' : 'Tap for Destination',
+                                style: FudTypography.bodySm(color: FudColors.primary),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: home.favoritePlaces.map((place) {
+                                final isSelected = _pickingPickup
+                                    ? home.originPlace?.id == place.id
+                                    : home.destinationPlace?.id == place.id;
+                                final isPinned = home.pinnedPlaceIds.contains(place.id);
+                                final visits = home.placeVisitCounts[place.id] ?? 0;
 
-                              return InkWell(
-                                onTap: () {
-                                  controller.selectDestination(place);
-                                  _destinationSearchController.text = place.name;
-                                  setState(() => _pickingDestination = false);
-                                },
-                                borderRadius: BorderRadius.circular(FudTheme.radiusMd),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? FudColors.surfaceVariant
-                                        : FudColors.background,
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: InkWell(
+                                    onTap: () {
+                                      FocusScope.of(context).unfocus();
+                                      if (_pickingPickup) {
+                                        controller.selectPickupPlace(place);
+                                        _pickupController.text = place.name;
+                                      } else {
+                                        controller.selectDestination(place);
+                                        _destinationSearchController.text = place.name;
+                                      }
+                                      setState(() {
+                                        _pickingPickup = false;
+                                        _pickingDestination = false;
+                                      });
+                                    },
                                     borderRadius: BorderRadius.circular(FudTheme.radiusMd),
-                                    border: Border.all(
-                                      color:
-                                          selected ? FudColors.primary : FudColors.outlineVariant,
-                                      width: selected ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.location_on_outlined,
-                                        size: 16,
-                                        color: selected
-                                            ? FudColors.primary
-                                            : FudColors.onSurfaceVariant,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7,
                                       ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              place.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: FudTypography.labelMd(),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? FudColors.primaryContainer
+                                            : FudColors.background,
+                                        borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? FudColors.primary
+                                              : FudColors.outlineVariant,
+                                          width: isSelected ? 1.5 : 1,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            isPinned ? Icons.star_rounded : Icons.history,
+                                            size: 14,
+                                            color: isPinned
+                                                ? FudColors.accent
+                                                : FudColors.primary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            place.name,
+                                            style: FudTypography.labelSm(
+                                              color: FudColors.onSurface,
                                             ),
+                                          ),
+                                          if (visits > 0) ...[
+                                            const SizedBox(width: 4),
                                             Text(
-                                              place.zone?.name ?? place.category,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                              '· ${visits}x',
                                               style: FudTypography.bodySm(),
                                             ),
                                           ],
-                                        ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              }).toList(),
+                            ),
                           ),
+                        ],
 
                         // Closest 5 Riders Picker (shown after Pickup + Destination are chosen)
                         if (home.activeQuote != null) ...[
@@ -792,6 +943,132 @@ class _MapTapModeButton extends StatelessWidget {
           style: FudTypography.labelSm(
             color: active ? FudColors.onPrimary : FudColors.onSurfaceVariant,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlacesDropdownPanel extends StatelessWidget {
+  const _PlacesDropdownPanel({
+    required this.places,
+    required this.visitCounts,
+    required this.pinnedPlaceIds,
+    required this.showUseGpsAction,
+    required this.mapActionLabel,
+    required this.onPickOnMap,
+    required this.onToggleFavorite,
+    required this.onSelectPlace,
+    this.onUseGps,
+  });
+
+  final List<CampusPlace> places;
+  final Map<String, int> visitCounts;
+  final Set<String> pinnedPlaceIds;
+  final bool showUseGpsAction;
+  final String mapActionLabel;
+  final VoidCallback? onUseGps;
+  final VoidCallback onPickOnMap;
+  final ValueChanged<String> onToggleFavorite;
+  final ValueChanged<CampusPlace> onSelectPlace;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: FudColors.background,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+        side: const BorderSide(color: FudColors.outlineVariant),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 220),
+        child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              children: [
+                if (showUseGpsAction && onUseGps != null) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onUseGps,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        minimumSize: const Size(0, 34),
+                      ),
+                      icon: const Icon(Icons.my_location, size: 15),
+                      label: Text('Use Live GPS', style: FudTypography.labelSm()),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onPickOnMap,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                    label: Text(mapActionLabel, style: FudTypography.labelSm()),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: FudColors.outlineVariant),
+          if (places.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                'No campus or off-campus place matches your search.',
+                style: FudTypography.bodySm(),
+              ),
+            )
+          else
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: places.length,
+                separatorBuilder: (_, _) =>
+                    const Divider(height: 1, color: FudColors.outlineVariant),
+                itemBuilder: (context, index) {
+                  final place = places[index];
+                  final isPinned = pinnedPlaceIds.contains(place.id);
+                  final visits = visitCounts[place.id] ?? 0;
+
+                  return ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.only(left: 12, right: 4),
+                    leading: Icon(
+                      isPinned ? Icons.star_rounded : Icons.location_on_outlined,
+                      size: 18,
+                      color: isPinned ? FudColors.accent : FudColors.primary,
+                    ),
+                    title: Text(place.name, style: FudTypography.labelMd()),
+                    subtitle: Text(
+                      visits > 0
+                          ? '${place.zone?.name ?? place.category} · Visited ${visits}x'
+                          : (place.zone?.name ?? place.category),
+                      style: FudTypography.bodySm(),
+                    ),
+                    trailing: IconButton(
+                      tooltip: isPinned ? 'Remove favorite' : 'Save favorite',
+                      icon: Icon(
+                        isPinned ? Icons.star_rounded : Icons.star_border_rounded,
+                        size: 18,
+                        color: isPinned ? FudColors.accent : FudColors.onSurfaceVariant,
+                      ),
+                      onPressed: () => onToggleFavorite(place.id),
+                    ),
+                    onTap: () => onSelectPlace(place),
+                  );
+                },
+              ),
+            ),
+        ],
         ),
       ),
     );
