@@ -64,9 +64,10 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
     }
 
     final searchQuery = _destinationSearchController.text.trim().toLowerCase();
+    final allDestinations = home.allDestinations;
     final filteredPlaces = searchQuery.isEmpty
-        ? home.places
-        : home.places
+        ? allDestinations
+        : allDestinations
             .where(
               (p) =>
                   p.name.toLowerCase().contains(searchQuery) ||
@@ -98,6 +99,10 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                 onPlaceSelected: (place) {
                   controller.selectDestination(place);
                   _destinationSearchController.text = place.name;
+                },
+                onZoneSelected: (zone) {
+                  controller.selectZoneDestination(zone);
+                  _destinationSearchController.text = zone.name;
                 },
                 onMapTap: (latLng) {
                   final coordsLabel =

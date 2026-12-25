@@ -58,10 +58,35 @@ class StudentHomeState {
   String? get resolvedOriginZoneId => originZoneId ?? originPlace?.zoneId;
   String? get resolvedDestinationZoneId => destinationZoneId ?? destinationPlace?.zoneId;
 
+  /// Combines explicit Campus Places with admin-drawn Circle/Polygon Zones so every
+  /// area mapped in the Admin Portal is immediately searchable and selectable.
+  List<CampusPlace> get allDestinations {
+    final existingNames = places.map((p) => p.name.trim().toLowerCase()).toSet();
+    final combined = <CampusPlace>[...places];
+    for (final z in zones) {
+      if (!existingNames.contains(z.name.trim().toLowerCase())) {
+        combined.add(
+          CampusPlace(
+            id: 'zone:${z.id}',
+            zoneId: z.id,
+            name: z.name,
+            category: 'AREA',
+            lat: z.centerLat,
+            lng: z.centerLng,
+            isQuickPick: true,
+            zone: ZoneRef(id: z.id, code: z.code, name: z.name),
+          ),
+        );
+      }
+    }
+    return combined;
+  }
+
   List<CampusPlace> get quickPlaces {
-    final quick = places.where((p) => p.isQuickPick && p.id != originPlace?.id).toList();
+    final all = allDestinations;
+    final quick = all.where((p) => p.isQuickPick && p.id != originPlace?.id).toList();
     if (quick.length >= 4) return quick.take(4).toList();
-    return places.where((p) => p.id != originPlace?.id).take(4).toList();
+    return all.where((p) => p.id != originPlace?.id).take(4).toList();
   }
 
   StudentHomeState copyWith({
@@ -133,6 +158,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   }) : super(const StudentHomeState()) {
     if (socketClient != null) {
       _catalogSub = socketClient!.catalogUpdatedStream.listen((_) => refreshCatalogSilently());
+      _bikesSub = socketClient!.bikesChangedStream.listen((_) => _refreshNearbyBikesSilently());
       _socketStatusSub = socketClient!.statusStream.listen((status) {
         if (status == SocketConnectionStatus.connected && state.userLocation != null) {
           _emitAnonymousPresencePing(
@@ -168,10 +194,25 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   StreamSubscription<Position>? _gpsSub;
   StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
   StreamSubscription<Map<String, dynamic>>? _catalogSub;
+  StreamSubscription<void>? _bikesSub;
   Timer? _catalogPollTimer;
   bool _refreshingCatalog = false;
   Timer? _presenceHeartbeatTimer;
   DateTime? _lastPresencePingAt;
+
+  Future<void> _refreshNearbyBikesSilently() async {
+    if (state.isLoading) return;
+    try {
+      final point = state.userLocation ?? state.pickupPoint;
+      final nearby = await repository.listNearbyBikes(
+        lat: point.latitude,
+        lng: point.longitude,
+      );
+      if (mounted) {
+        state = state.copyWith(nearbyBikes: nearby);
+      }
+    } catch (_) {}
+  }
 
   void _emitAnonymousPresencePing(
     LatLng point, {
@@ -498,10 +539,18 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         zones = await repository.listCampusZones();
       } catch (_) {}
 
-      var pickupPoint = FudCampusMap.fudCampusCenter;
-      var pickupLabel = places.isNotEmpty ? places.first.name : 'Faculty of Computing';
+      final pickupPointDefault = places.isNotEmpty
+          ? LatLng(places.first.lat, places.first.lng)
+          : (zones.isNotEmpty
+              ? LatLng(zones.first.centerLat, zones.first.centerLng)
+              : FudCampusMap.fudCampusCenter);
+      var pickupPoint = pickupPointDefault;
+      var pickupLabel = places.isNotEmpty
+          ? places.first.name
+          : (zones.isNotEmpty ? zones.first.name : 'FUD Campus');
       CampusPlace? snappedOrigin = places.isNotEmpty ? places.first : null;
-      String? originZoneId = snappedOrigin?.zoneId;
+      String? originZoneId =
+          snappedOrigin?.zoneId ?? (zones.isNotEmpty ? zones.first.id : null);
       LatLng? userLocation;
       double? userAccuracyMeters;
 
@@ -540,7 +589,25 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         lng: pickupPoint.longitude,
       );
 
-      final defaultDest = places.where((p) => p.id != snappedOrigin?.id).firstOrNull;
+      final allDests = <CampusPlace>[
+        ...places,
+        for (final z in zones)
+          if (!places.any((p) => p.name.trim().toLowerCase() == z.name.trim().toLowerCase()))
+            CampusPlace(
+              id: 'zone:${z.id}',
+              zoneId: z.id,
+              name: z.name,
+              category: 'AREA',
+              lat: z.centerLat,
+              lng: z.centerLng,
+              isQuickPick: true,
+              zone: ZoneRef(id: z.id, code: z.code, name: z.name),
+            ),
+      ];
+      final defaultDest = allDests
+          .where((p) => p.id != snappedOrigin?.id && p.zoneId != originZoneId)
+          .firstOrNull ??
+          allDests.where((p) => p.id != snappedOrigin?.id).firstOrNull;
       state = state.copyWith(
         isLoading: false,
         isLocatingUser: false,
@@ -624,6 +691,21 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     await _refreshQuotes();
   }
 
+  Future<void> selectZoneDestination(CampusZone zone) async {
+    await selectDestination(
+      CampusPlace(
+        id: 'zone:${zone.id}',
+        zoneId: zone.id,
+        name: zone.name,
+        category: 'AREA',
+        lat: zone.centerLat,
+        lng: zone.centerLng,
+        isQuickPick: true,
+        zone: ZoneRef(id: zone.id, code: zone.code, name: zone.name),
+      ),
+    );
+  }
+
   /// Lets a student tap any off-campus lodge or custom spot on the map as their Drop-off destination.
   Future<void> setCustomDropoff({
     required String label,
@@ -669,13 +751,16 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
 
     state = state.copyWith(isRequesting: true, clearError: true);
     try {
+      final originPlaceId =
+          state.originPlace?.id.startsWith('zone:') == true ? null : state.originPlace?.id;
+      final destinationPlaceId = dest?.id.startsWith('zone:') == true ? null : dest?.id;
       final trip = await repository.createRideRequest(
         pickupLabel: state.pickupLabel.trim().isEmpty ? 'FUD Pickup' : state.pickupLabel,
         pickupLat: state.pickupPoint.latitude,
         pickupLng: state.pickupPoint.longitude,
-        originPlaceId: state.originPlace?.id,
+        originPlaceId: originPlaceId,
         originZoneId: state.resolvedOriginZoneId,
-        destinationPlaceId: dest?.id,
+        destinationPlaceId: destinationPlaceId,
         destinationZoneId: destZoneId,
         dropoffLabel: state.dropoffLabel ?? dest?.name ?? 'Selected Destination',
         dropoffLat: dropoffPoint.latitude,
@@ -734,6 +819,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     _gpsSub?.cancel();
     _socketStatusSub?.cancel();
     _catalogSub?.cancel();
+    _bikesSub?.cancel();
     _catalogPollTimer?.cancel();
     _presenceHeartbeatTimer?.cancel();
     super.dispose();
