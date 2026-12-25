@@ -67,13 +67,29 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
 
   StreamSubscription<Map<String, dynamic>>? _tripSub;
   StreamSubscription<LiveBikerLocation>? _locationSub;
+  Timer? _activeTripSyncTimer;
   String? _rungAssignedTripId;
   String? _rungArrivingTripId;
+
+  void _ensureSyncTimerRunning() {
+    if (_activeTripSyncTimer != null) return;
+    _activeTripSyncTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (mounted && state.activeTrip != null && !state.isLoading) {
+        hydrate(silent: true);
+      }
+    });
+  }
+
+  void _stopSyncTimer() {
+    _activeTripSyncTimer?.cancel();
+    _activeTripSyncTimer = null;
+  }
 
   void _listenToSocket() {
     _tripSub = socketClient.tripEventStream.listen((payload) {
       final event = payload['event'] as String?;
       if (event == 'trip:completed') {
+        _stopSyncTimer();
         final rawTrip = payload['trip'];
         final completed = rawTrip is Map
             ? TripModel.fromJson(Map<String, dynamic>.from(rawTrip))
@@ -84,8 +100,10 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
           sosAlertSent: false,
         );
       } else if (event == 'trip:cancelled') {
+        _stopSyncTimer();
         state = state.copyWith(clearActiveTrip: true, sosAlertSent: false);
       } else if (event == 'trip:no_bikers_available') {
+        _stopSyncTimer();
         state = state.copyWith(
           clearActiveTrip: true,
           sosAlertSent: false,
@@ -93,7 +111,36 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
               'No verified campus biker accepted in time. Tap Request a Bike to try again.',
         );
       } else {
-        if (event == 'trip:assigned') {
+        if (event == 'trip:started') {
+          final current = state.activeTrip;
+          if (current != null && current.status != TripStatus.inProgress) {
+            state = state.copyWith(
+              activeTrip: TripModel(
+                id: current.id,
+                status: TripStatus.inProgress,
+                pickupLabel: current.pickupLabel,
+                pickupLat: current.pickupLat,
+                pickupLng: current.pickupLng,
+                dropoffLabel: current.dropoffLabel,
+                dropoffLat: current.dropoffLat,
+                dropoffLng: current.dropoffLng,
+                originZoneId: current.originZoneId,
+                destinationZoneId: current.destinationZoneId,
+                fareKobo: current.fareKobo,
+                appFeeKobo: current.appFeeKobo,
+                bikerNetWalletKobo: current.bikerNetWalletKobo,
+                estMinutes: current.estMinutes,
+                paymentMethod: current.paymentMethod,
+                pinCode: current.pinCode,
+                shareToken: current.shareToken,
+                createdAt: current.createdAt,
+                biker: current.biker,
+                student: current.student,
+                motionTrail: current.motionTrail,
+              ),
+            );
+          }
+        } else if (event == 'trip:assigned') {
           final tripId = payload['tripId']?.toString() ?? state.activeTrip?.id;
           if (tripId != null && _rungAssignedTripId != tripId) {
             _rungAssignedTripId = tripId;
@@ -117,7 +164,7 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
             );
           }
         }
-        hydrate();
+        hydrate(silent: true);
       }
     });
 
@@ -150,30 +197,37 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
     });
   }
 
-  Future<void> hydrate() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+  Future<void> hydrate({bool silent = false}) async {
+    if (!silent) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
     try {
       final trip = await repository.fetchActiveTrip();
       if (trip == null) {
+        _stopSyncTimer();
         state = state.copyWith(isLoading: false, clearActiveTrip: true);
         return;
       }
+      _ensureSyncTimerRunning();
       final trail = trip.motionTrail.map((pt) => LatLng(pt.lat, pt.lng)).toList();
       state = state.copyWith(
         isLoading: false,
         activeTrip: trip,
-        liveBikerLocation: trip.biker?.liveLocation,
-        liveTrail: trail,
+        liveBikerLocation: trip.biker?.liveLocation ?? state.liveBikerLocation,
+        liveTrail: trail.isNotEmpty ? trail : state.liveTrail,
       );
     } catch (_) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: 'Unable to sync live trip. Tap refresh.',
-      );
+      if (!silent) {
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'Unable to sync live trip. Tap refresh.',
+        );
+      }
     }
   }
 
   void setActiveTrip(TripModel trip) {
+    _ensureSyncTimerRunning();
     state = StudentActiveTripState(
       activeTrip: trip,
       liveBikerLocation: trip.biker?.liveLocation,
@@ -226,6 +280,7 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
 
   @override
   void dispose() {
+    _stopSyncTimer();
     _tripSub?.cancel();
     _locationSub?.cancel();
     super.dispose();

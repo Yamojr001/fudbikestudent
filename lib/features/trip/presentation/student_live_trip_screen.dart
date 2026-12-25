@@ -168,73 +168,133 @@ class StudentLiveTripScreen extends ConsumerWidget {
                         ),
                       ],
 
-                      // ETA & 4-Digit Trip PIN Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: FudColors.background,
-                                borderRadius: BorderRadius.circular(FudTheme.radiusMd),
-                                border: Border.all(color: FudColors.outlineVariant),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    trip.status == TripStatus.inProgress
-                                        ? 'Drop-off ETA'
-                                        : 'Arriving in',
-                                    style: FudTypography.labelSm(),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$etaMinutes min',
-                                    style: FudTypography.metricLg(color: FudColors.primary),
-                                  ),
-                                ],
-                              ),
-                            ),
+                      // In-Progress Ride Banner (PIN hidden once picked up) OR Pre-Pickup ETA + 4-Digit PIN Row
+                      if (trip.status == TripStatus.inProgress) ...[
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: FudColors.primaryContainer,
+                            borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                            border: Border.all(color: FudColors.primary, width: 1.4),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: FudColors.accentContainer,
-                                borderRadius: BorderRadius.circular(FudTheme.radiusMd),
-                                border: Border.all(color: FudColors.accent),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: FudColors.primary,
+                                  borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                ),
+                                child: const Icon(
+                                  Icons.two_wheeler,
+                                  color: FudColors.onPrimary,
+                                  size: 22,
+                                ),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'On Trip — Heading to ${trip.dropoffLabel}',
+                                      style: FudTypography.labelLg(
+                                        color: FudColors.onPrimaryContainer,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Live route tracking active until drop-off',
+                                      style: FudTypography.bodySm(
+                                        color: FudColors.onPrimaryContainer,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    'Your Trip PIN',
+                                    'Drop-off',
                                     style: FudTypography.labelSm(
-                                      color: FudColors.onAccentContainer,
+                                      color: FudColors.onPrimaryContainer,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
                                   Text(
-                                    trip.pinCode ?? '----',
-                                    style: FudTypography.metricLg(
-                                      color: FudColors.onAccentContainer,
-                                    ).copyWith(letterSpacing: 3),
+                                    '$etaMinutes min',
+                                    style: FudTypography.metricMd(color: FudColors.primary),
                                   ),
                                 ],
                               ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        trip.status == TripStatus.inProgress
-                            ? 'PIN verified. Live motion tracking is active until drop-off.'
-                            : 'Read this 4-digit PIN to your biker before starting the ride.',
-                        style: FudTypography.bodySm(),
-                      ),
+                        ),
+                      ] else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: FudColors.background,
+                                  borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                  border: Border.all(color: FudColors.outlineVariant),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Arriving in', style: FudTypography.labelSm()),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '$etaMinutes min',
+                                      style: FudTypography.metricLg(color: FudColors.primary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: FudColors.accentContainer,
+                                  borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                  border: Border.all(color: FudColors.accent),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Your Trip PIN',
+                                      style: FudTypography.labelSm(
+                                        color: FudColors.onAccentContainer,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      trip.pinCode ?? '----',
+                                      style: FudTypography.metricLg(
+                                        color: FudColors.onAccentContainer,
+                                      ).copyWith(letterSpacing: 3),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Read this 4-digit PIN to your biker before starting the ride.',
+                          style: FudTypography.bodySm(),
+                        ),
+                      ],
                       const SizedBox(height: 14),
 
                       // Verified Biker Card (or Matching indicator)
