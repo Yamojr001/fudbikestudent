@@ -67,6 +67,9 @@ class StudentLiveTripScreen extends ConsumerWidget {
                     dropoffPoint: LatLng(trip.dropoffLat, trip.dropoffLng),
                     liveBikerLocation: tripState.liveBikerLocation,
                     motionTrail: tripState.liveTrail,
+                    routePhase: trip.status == TripStatus.inProgress
+                        ? CampusRoutePhase.inProgressTrip
+                        : CampusRoutePhase.approachingPickup,
                   ),
                   Positioned(
                     top: 12,

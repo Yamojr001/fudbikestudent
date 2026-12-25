@@ -101,6 +101,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                 useNetworkTiles: widget.useNetworkMapTiles,
                 zones: home.zones,
                 places: home.places,
+                routePhase: home.activeQuote != null
+                    ? CampusRoutePhase.inProgressTrip
+                    : CampusRoutePhase.none,
                 nearbyBikes: home.activeQuote != null && home.candidateRiders.isNotEmpty
                     ? const []
                     : home.nearbyBikes,
