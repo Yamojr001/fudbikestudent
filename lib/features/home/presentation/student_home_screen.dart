@@ -86,7 +86,13 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                 useNetworkTiles: widget.useNetworkMapTiles,
                 zones: home.zones,
                 places: home.places,
-                nearbyBikes: home.nearbyBikes,
+                nearbyBikes: home.activeQuote != null && home.candidateRiders.isNotEmpty
+                    ? const []
+                    : home.nearbyBikes,
+                candidateRiders: home.activeQuote != null ? home.candidateRiders : const [],
+                selectedCandidateBikerId: home.selectedBikerId,
+                onCandidateRiderSelected: (rider) =>
+                    controller.selectCandidateRider(rider.bikerId),
                 userLocation: home.userLocation,
                 userAccuracyMeters: home.userAccuracyMeters,
                 isLocatingUser: home.isLocatingUser,
@@ -394,7 +400,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                         ],
                         const SizedBox(height: 12),
 
-                        // 2x2 Quick Campus Destinations with Fixed Zone Fares
+                        // 2x2 Quick Campus Destinations (prices appear only after Pickup + Destination are selected)
                         if (home.quickPlaces.isNotEmpty)
                           GridView.builder(
                             shrinkWrap: true,
@@ -404,17 +410,16 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                               crossAxisCount: 2,
                               mainAxisSpacing: 8,
                               crossAxisSpacing: 8,
-                              childAspectRatio: 2.55,
+                              childAspectRatio: 2.75,
                             ),
                             itemBuilder: (context, index) {
                               final place = home.quickPlaces[index];
                               final selected = home.destinationPlace?.id == place.id;
-                              final quote = home.quickQuotesByPlaceId[place.id];
 
                               return InkWell(
                                 onTap: () {
                                   controller.selectDestination(place);
-                                  _destinationSearchController.clear();
+                                  _destinationSearchController.text = place.name;
                                   setState(() => _pickingDestination = false);
                                 },
                                 borderRadius: BorderRadius.circular(FudTheme.radiusMd),
@@ -433,6 +438,14 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                                   ),
                                   child: Row(
                                     children: [
+                                      Icon(
+                                        Icons.location_on_outlined,
+                                        size: 16,
+                                        color: selected
+                                            ? FudColors.primary
+                                            : FudColors.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 6),
                                       Expanded(
                                         child: Column(
                                           mainAxisAlignment: MainAxisAlignment.center,
@@ -445,29 +458,183 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                                               style: FudTypography.labelMd(),
                                             ),
                                             Text(
-                                              quote != null
-                                                  ? '${quote.estMinutes} min ride'
-                                                  : 'Fixed zone',
+                                              place.zone?.name ?? place.category,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: FudTypography.bodySm(),
                                             ),
                                           ],
                                         ),
                                       ),
-                                      if (quote != null)
-                                        Text(
-                                          NairaFormatter.formatKobo(quote.studentTotalKobo),
-                                          style: FudTypography.labelLg(
-                                            color: selected
-                                                ? FudColors.primary
-                                                : FudColors.onSurface,
-                                          ),
-                                        ),
                                     ],
                                   ),
                                 ),
                               );
                             },
                           ),
+
+                        // Closest 5 Riders Picker (shown after Pickup + Destination are chosen)
+                        if (home.activeQuote != null) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Choose a Rider (Closest ${home.candidateRiders.length})',
+                                style: FudTypography.labelMd(),
+                              ),
+                              Text(
+                                'Live tracking',
+                                style: FudTypography.bodySm(color: FudColors.primary),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          if (home.isLoadingRiders && home.candidateRiders.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Column(
+                                children: [
+                                  const FudBikeLoader(width: 72, height: 36),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Finding closest verified riders...',
+                                    style: FudTypography.bodySm(),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (home.candidateRiders.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: FudColors.background,
+                                borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                border: Border.all(color: FudColors.outlineVariant),
+                              ),
+                              child: Text(
+                                'No riders currently online nearby — requesting will still notify the next available verified FUD biker.',
+                                style: FudTypography.bodySm(),
+                              ),
+                            )
+                          else
+                            Column(
+                              children: home.candidateRiders.map((rider) {
+                                final isSelected = home.selectedBikerId == rider.bikerId;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: InkWell(
+                                    onTap: () => controller.selectCandidateRider(rider.bikerId),
+                                    borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? FudColors.primaryContainer
+                                            : FudColors.background,
+                                        borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? FudColors.primary
+                                              : FudColors.outlineVariant,
+                                          width: isSelected ? 1.5 : 1,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 16,
+                                            backgroundColor: isSelected
+                                                ? FudColors.primary
+                                                : FudColors.surfaceVariant,
+                                            child: Icon(
+                                              Icons.two_wheeler,
+                                              size: 16,
+                                              color: isSelected
+                                                  ? FudColors.onPrimary
+                                                  : FudColors.primary,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        rider.fullName,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: FudTypography.labelMd(),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    const Icon(
+                                                      Icons.star_rounded,
+                                                      size: 14,
+                                                      color: FudColors.accent,
+                                                    ),
+                                                    Text(
+                                                      rider.ratingAvg.toStringAsFixed(1),
+                                                      style: FudTypography.labelSm(
+                                                        color: FudColors.onSurface,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      ' (${rider.completedTripsCount})',
+                                                      style: FudTypography.bodySm(),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  rider.isFinishingSoon
+                                                      ? '${rider.plateNumber} · Finishing drop-off near ${rider.finishingDropoffLabel ?? 'nearby'}'
+                                                      : '${rider.plateNumber} · Available now · ${rider.distanceMeters}m away',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: FudTypography.bodySm(
+                                                    color: rider.isFinishingSoon
+                                                        ? FudColors.onWarningContainer
+                                                        : FudColors.onSurfaceVariant,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Column(
+                                            crossAxisAlignment: CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                '${rider.etaMinutes} min',
+                                                style: FudTypography.labelMd(
+                                                  color: FudColors.primary,
+                                                ),
+                                              ),
+                                              Text(
+                                                isSelected ? 'Selected' : 'Tap to pick',
+                                                style: FudTypography.labelSm(
+                                                  color: isSelected
+                                                      ? FudColors.primary
+                                                      : FudColors.onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                        ],
                         const SizedBox(height: 12),
 
                         // Payment Method Toggle (Campus Wallet vs Cash)
@@ -523,7 +690,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                             const SizedBox(width: 14),
                             Expanded(
                               child: FudPrimaryButton(
-                                label: 'Request a Bike',
+                                label: home.selectedCandidateRider != null
+                                    ? 'Request ${home.selectedCandidateRider!.fullName.split(' ').first}'
+                                    : 'Request a Bike',
                                 icon: Icons.two_wheeler,
                                 isLoading: home.isRequesting,
                                 onPressed: home.activeQuote == null

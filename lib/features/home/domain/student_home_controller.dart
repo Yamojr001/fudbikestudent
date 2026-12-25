@@ -11,9 +11,12 @@ class StudentHomeState {
     this.isLoading = true,
     this.isRequesting = false,
     this.isLocatingUser = false,
+    this.isLoadingRiders = false,
     this.zones = const [],
     this.places = const [],
     this.nearbyBikes = const [],
+    this.candidateRiders = const [],
+    this.selectedBikerId,
     this.userLocation,
     this.userAccuracyMeters,
     this.locationStatusMessage,
@@ -35,9 +38,12 @@ class StudentHomeState {
   final bool isLoading;
   final bool isRequesting;
   final bool isLocatingUser;
+  final bool isLoadingRiders;
   final List<CampusZone> zones;
   final List<CampusPlace> places;
   final List<NearbyBikeMarker> nearbyBikes;
+  final List<CandidateRider> candidateRiders;
+  final String? selectedBikerId;
   final LatLng? userLocation;
   final double? userAccuracyMeters;
   final String? locationStatusMessage;
@@ -57,6 +63,14 @@ class StudentHomeState {
 
   String? get resolvedOriginZoneId => originZoneId ?? originPlace?.zoneId;
   String? get resolvedDestinationZoneId => destinationZoneId ?? destinationPlace?.zoneId;
+
+  CandidateRider? get selectedCandidateRider {
+    if (selectedBikerId == null) return null;
+    for (final rider in candidateRiders) {
+      if (rider.bikerId == selectedBikerId) return rider;
+    }
+    return null;
+  }
 
   /// Combines explicit Campus Places with admin-drawn Circle/Polygon Zones so every
   /// area mapped in the Admin Portal is immediately searchable and selectable.
@@ -93,9 +107,12 @@ class StudentHomeState {
     bool? isLoading,
     bool? isRequesting,
     bool? isLocatingUser,
+    bool? isLoadingRiders,
     List<CampusZone>? zones,
     List<CampusPlace>? places,
     List<NearbyBikeMarker>? nearbyBikes,
+    List<CandidateRider>? candidateRiders,
+    String? selectedBikerId,
     LatLng? userLocation,
     double? userAccuracyMeters,
     String? locationStatusMessage,
@@ -117,14 +134,18 @@ class StudentHomeState {
     bool clearLocationStatus = false,
     bool clearError = false,
     bool clearQuote = false,
+    bool clearSelectedBiker = false,
   }) {
     return StudentHomeState(
       isLoading: isLoading ?? this.isLoading,
       isRequesting: isRequesting ?? this.isRequesting,
       isLocatingUser: isLocatingUser ?? this.isLocatingUser,
+      isLoadingRiders: isLoadingRiders ?? this.isLoadingRiders,
       zones: zones ?? this.zones,
       places: places ?? this.places,
       nearbyBikes: nearbyBikes ?? this.nearbyBikes,
+      candidateRiders: candidateRiders ?? this.candidateRiders,
+      selectedBikerId: clearSelectedBiker ? null : (selectedBikerId ?? this.selectedBikerId),
       userLocation: userLocation ?? this.userLocation,
       userAccuracyMeters: userAccuracyMeters ?? this.userAccuracyMeters,
       locationStatusMessage:
@@ -203,15 +224,63 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   Future<void> _refreshNearbyBikesSilently() async {
     if (state.isLoading) return;
     try {
-      final point = state.userLocation ?? state.pickupPoint;
+      final point = state.pickupPoint;
       final nearby = await repository.listNearbyBikes(
         lat: point.latitude,
         lng: point.longitude,
       );
+      List<CandidateRider> candidates = state.candidateRiders;
+      if (state.resolvedDestinationZoneId != null) {
+        try {
+          candidates = await repository.listCandidateBikers(
+            lat: point.latitude,
+            lng: point.longitude,
+            limit: 5,
+          );
+        } catch (_) {}
+      }
       if (mounted) {
-        state = state.copyWith(nearbyBikes: nearby);
+        final stillSelected = state.selectedBikerId != null &&
+            candidates.any((r) => r.bikerId == state.selectedBikerId);
+        state = state.copyWith(
+          nearbyBikes: nearby,
+          candidateRiders: candidates,
+          clearSelectedBiker: state.selectedBikerId != null && !stillSelected,
+        );
       }
     } catch (_) {}
+  }
+
+  Future<void> _refreshCandidateRiders() async {
+    if (state.resolvedDestinationZoneId == null) return;
+    state = state.copyWith(isLoadingRiders: true);
+    try {
+      final candidates = await repository.listCandidateBikers(
+        lat: state.pickupPoint.latitude,
+        lng: state.pickupPoint.longitude,
+        limit: 5,
+      );
+      if (!mounted) return;
+      final stillSelected = state.selectedBikerId != null &&
+          candidates.any((r) => r.bikerId == state.selectedBikerId);
+      state = state.copyWith(
+        isLoadingRiders: false,
+        candidateRiders: candidates,
+        clearSelectedBiker: state.selectedBikerId != null && !stillSelected,
+      );
+    } catch (_) {
+      if (mounted) {
+        state = state.copyWith(isLoadingRiders: false);
+      }
+    }
+  }
+
+  void selectCandidateRider(String? bikerId) {
+    if (bikerId == null || state.selectedBikerId == bikerId) {
+      state = state.copyWith(clearSelectedBiker: true);
+    } else {
+      state = state.copyWith(selectedBikerId: bikerId);
+    }
   }
 
   void _emitAnonymousPresencePing(
@@ -478,6 +547,9 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         clearLocationStatus: true,
       );
       await _refreshQuotes();
+      if (state.resolvedDestinationZoneId != null) {
+        await _refreshCandidateRiders();
+      }
     } catch (_) {
       state = state.copyWith(
         isLocatingUser: false,
@@ -589,31 +661,15 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         lng: pickupPoint.longitude,
       );
 
-      final allDests = <CampusPlace>[
-        ...places,
-        for (final z in zones)
-          if (!places.any((p) => p.name.trim().toLowerCase() == z.name.trim().toLowerCase()))
-            CampusPlace(
-              id: 'zone:${z.id}',
-              zoneId: z.id,
-              name: z.name,
-              category: 'AREA',
-              lat: z.centerLat,
-              lng: z.centerLng,
-              isQuickPick: true,
-              zone: ZoneRef(id: z.id, code: z.code, name: z.name),
-            ),
-      ];
-      final defaultDest = allDests
-          .where((p) => p.id != snappedOrigin?.id && p.zoneId != originZoneId)
-          .firstOrNull ??
-          allDests.where((p) => p.id != snappedOrigin?.id).firstOrNull;
+      // Do NOT auto-select a destination or show prices until the passenger picks Pickup + Destination
       state = state.copyWith(
         isLoading: false,
         isLocatingUser: false,
         zones: zones,
         places: places,
         nearbyBikes: nearby,
+        candidateRiders: const [],
+        clearSelectedBiker: true,
         userLocation: userLocation,
         userAccuracyMeters: userAccuracyMeters,
         hasCustomPickup: false,
@@ -622,13 +678,10 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         originPlace: snappedOrigin,
         clearOriginPlace: snappedOrigin == null,
         originZoneId: originZoneId,
-        destinationPlace: defaultDest,
-        destinationZoneId: defaultDest?.zoneId,
-        dropoffLabel: defaultDest?.name,
-        dropoffPoint: defaultDest != null ? LatLng(defaultDest.lat, defaultDest.lng) : null,
+        clearDestinationPlace: true,
+        clearQuote: true,
+        quickQuotesByPlaceId: const {},
       );
-
-      await _refreshQuotes();
     } catch (_) {
       state = state.copyWith(
         isLoading: false,
@@ -678,6 +731,9 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       clearError: true,
     );
     await _refreshQuotes();
+    if (state.resolvedDestinationZoneId != null) {
+      await _refreshCandidateRiders();
+    }
   }
 
   Future<void> selectDestination(CampusPlace destination) async {
@@ -686,9 +742,13 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       destinationZoneId: destination.zoneId,
       dropoffLabel: destination.name,
       dropoffPoint: LatLng(destination.lat, destination.lng),
+      clearSelectedBiker: true,
       clearError: true,
     );
-    await _refreshQuotes();
+    await Future.wait([
+      _refreshQuotes(),
+      _refreshCandidateRiders(),
+    ]);
   }
 
   Future<void> selectZoneDestination(CampusZone zone) async {
@@ -729,9 +789,13 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       destinationZoneId: resolvedDestZoneId,
       dropoffLabel: nextLabel,
       dropoffPoint: coordinates,
+      clearSelectedBiker: true,
       clearError: true,
     );
-    await _refreshQuotes();
+    await Future.wait([
+      _refreshQuotes(),
+      _refreshCandidateRiders(),
+    ]);
   }
 
   void setPaymentMethod(PaymentMethod method) {
@@ -766,6 +830,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         dropoffLat: dropoffPoint.latitude,
         dropoffLng: dropoffPoint.longitude,
         paymentMethod: state.paymentMethod,
+        preferredBikerId: state.selectedBikerId,
       );
       state = state.copyWith(isRequesting: false);
       return trip;
@@ -780,35 +845,26 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
 
   Future<void> _refreshQuotes() async {
     final originZoneId = state.resolvedOriginZoneId;
-    if (originZoneId == null) return;
-
-    final quotes = <String, FareQuote>{};
-    for (final quick in state.quickPlaces) {
-      try {
-        quotes[quick.id] = await repository.quoteFare(
-          originZoneId: originZoneId,
-          destinationZoneId: quick.zoneId,
-        );
-      } catch (_) {}
+    final destZoneId = state.resolvedDestinationZoneId;
+    if (originZoneId == null || destZoneId == null) {
+      state = state.copyWith(
+        quickQuotesByPlaceId: const {},
+        clearQuote: true,
+      );
+      return;
     }
 
     FareQuote? activeQuote;
-    final dest = state.destinationPlace;
-    final destZoneId = state.resolvedDestinationZoneId;
-    if (dest != null) {
-      activeQuote = quotes[dest.id];
-    }
-    if (activeQuote == null && destZoneId != null) {
-      try {
-        activeQuote = await repository.quoteFare(
-          originZoneId: originZoneId,
-          destinationZoneId: destZoneId,
-        );
-      } catch (_) {}
-    }
+    try {
+      activeQuote = await repository.quoteFare(
+        originZoneId: originZoneId,
+        destinationZoneId: destZoneId,
+      );
+    } catch (_) {}
 
+    if (!mounted) return;
     state = state.copyWith(
-      quickQuotesByPlaceId: quotes,
+      quickQuotesByPlaceId: const {},
       activeQuote: activeQuote,
       clearQuote: activeQuote == null,
     );

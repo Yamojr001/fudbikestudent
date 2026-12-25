@@ -43,11 +43,13 @@ class _StudentRootRouter extends ConsumerStatefulWidget {
 
 class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
   int _tabIndex = 0;
+  String? _shownRatingTripId;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(fudAlertServiceProvider).ensureInitialized();
       await ref.read(studentAuthProvider.notifier).bootstrap();
       if (ref.read(studentAuthProvider).stage == StudentAuthStage.authenticated) {
         await ref.read(studentActiveTripProvider.notifier).hydrate();
@@ -55,10 +57,46 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
     });
   }
 
+  Future<void> _openPostTripRatingSheet(TripModel trip) async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (_) => FudRateRiderSheet(
+        riderName: trip.bikerName ?? 'Your FUD Rider',
+        plateNumber: trip.bikerPlate,
+        routeLabel: '${trip.pickupLabel} → ${trip.dropoffLabel}',
+        onSubmit: (rating, note) async {
+          await ref
+              .read(studentActiveTripProvider.notifier)
+              .submitRating(rating, note: note);
+          ref.invalidate(studentTripHistoryProvider);
+        },
+      ),
+    );
+    if (mounted) {
+      ref.read(studentActiveTripProvider.notifier).dismissRating();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(studentAuthProvider);
     final tripState = ref.watch(studentActiveTripProvider);
+
+    ref.listen<StudentActiveTripState>(studentActiveTripProvider, (prev, next) {
+      final completed = next.completedTripForRating;
+      if (completed != null && _shownRatingTripId != completed.id) {
+        _shownRatingTripId = completed.id;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _openPostTripRatingSheet(completed);
+        });
+      }
+    });
 
     return switch (auth.stage) {
       StudentAuthStage.loading => const FudSplashScreen(

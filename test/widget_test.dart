@@ -53,6 +53,30 @@ class _FakeBookingRepo extends CampusBookingRepository {
       ];
 
   @override
+  Future<List<CandidateRider>> listCandidateBikers({
+    required double lat,
+    required double lng,
+    int limit = 5,
+  }) async =>
+      const [
+        CandidateRider(
+          bikerId: 'b_cand_1',
+          fullName: 'Sadiq Abubakar',
+          plateNumber: 'JGW-412-QA',
+          ratingAvg: 4.9,
+          completedTripsCount: 28,
+          lat: 11.7105,
+          lng: 9.3827,
+          headingDeg: 90,
+          speedMps: 4.5,
+          motionState: 'MOVING',
+          distanceMeters: 60,
+          etaMinutes: 2,
+          availabilityStatus: 'AVAILABLE',
+        ),
+      ];
+
+  @override
   Future<FareQuote> quoteFare({
     String? originPlaceId,
     String? destinationPlaceId,
@@ -168,9 +192,18 @@ void main() {
 
     expect(find.text('Where to?'), findsOneWidget);
     expect(find.text('Pickup (GPS — Editable)'), findsOneWidget);
-    expect(find.text('₦150'), findsAtLeastNWidgets(1));
-    expect(find.text('Request a Bike'), findsOneWidget);
+    // Prices must NOT appear on places before the passenger selects a destination
+    expect(find.text('₦150'), findsNothing);
     expect(find.text('1 bikes nearby'), findsOneWidget);
+
+    // Select a destination -> fixed fare + closest candidate riders appear
+    await tester.tap(find.text('Faculty of Education'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('₦150'), findsAtLeastNWidgets(1));
+    expect(find.text('Sadiq Abubakar'), findsOneWidget);
+    expect(find.text('4.9'), findsAtLeastNWidgets(1));
+    expect(find.text('Request a Bike'), findsOneWidget);
   });
 
   testWidgets('StudentLiveTripScreen displays 4-digit PIN, verified biker, and confirmed SOS guard',

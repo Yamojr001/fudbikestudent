@@ -28,6 +28,14 @@ class CampusBookingRepository {
     return apiClient.getNearbyBikes(lat: lat, lng: lng);
   }
 
+  Future<List<CandidateRider>> listCandidateBikers({
+    required double lat,
+    required double lng,
+    int limit = 5,
+  }) {
+    return apiClient.getCandidateBikers(lat: lat, lng: lng, limit: limit);
+  }
+
   Future<FareQuote> quoteFare({
     String? originPlaceId,
     String? destinationPlaceId,
@@ -54,6 +62,7 @@ class CampusBookingRepository {
     String? dropoffLabel,
     double? dropoffLat,
     double? dropoffLng,
+    String? preferredBikerId,
   }) async {
     final res = await apiClient.rawDio.post<Map<String, dynamic>>(
       '/trips',
@@ -69,6 +78,7 @@ class CampusBookingRepository {
         'dropoffLabel': ?dropoffLabel,
         'dropoffLat': ?(dropoffLat != null ? double.parse(dropoffLat.toStringAsFixed(7)) : null),
         'dropoffLng': ?(dropoffLng != null ? double.parse(dropoffLng.toStringAsFixed(7)) : null),
+        'preferredBikerId': ?preferredBikerId,
       },
     );
     return TripModel.fromJson(res.data!);

@@ -10,6 +10,34 @@ final studentTripHistoryProvider = FutureProvider<List<TripModel>>((ref) {
 class StudentHistoryScreen extends ConsumerWidget {
   const StudentHistoryScreen({super.key});
 
+  Future<void> _showRateRiderSheet(
+    BuildContext context,
+    WidgetRef ref,
+    TripModel trip,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (_) => FudRateRiderSheet(
+        riderName: trip.bikerName ?? 'Verified FUD Biker',
+        plateNumber: trip.bikerPlate,
+        routeLabel: '${trip.pickupLabel} → ${trip.dropoffLabel}',
+        onSubmit: (rating, note) async {
+          await ref.read(fudApiClientProvider).rateTrip(
+                tripId: trip.id,
+                rating: rating,
+                note: note,
+              );
+          ref.invalidate(studentTripHistoryProvider);
+        },
+      ),
+    );
+  }
+
   void _showReceipt(BuildContext context, TripModel trip) {
     showModalBottomSheet<void>(
       context: context,
@@ -181,12 +209,49 @@ class StudentHistoryScreen extends ConsumerWidget {
                               ],
                             ),
                             if (!isCancelled)
-                              TextButton(
-                                onPressed: () => _showReceipt(context, trip),
-                                child: Text(
-                                  'Receipt',
-                                  style: FudTypography.labelSm(color: FudColors.primary),
-                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (trip.studentRating != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.star_rounded,
+                                            size: 16,
+                                            color: FudColors.accent,
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            '${trip.studentRating}/5',
+                                            style: FudTypography.labelSm(
+                                              color: FudColors.onSurface,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else if (trip.status == TripStatus.completed)
+                                    TextButton(
+                                      onPressed: () =>
+                                          _showRateRiderSheet(context, ref, trip),
+                                      child: Text(
+                                        'Rate Rider',
+                                        style: FudTypography.labelSm(
+                                          color: FudColors.accent,
+                                        ),
+                                      ),
+                                    ),
+                                  TextButton(
+                                    onPressed: () => _showReceipt(context, trip),
+                                    child: Text(
+                                      'Receipt',
+                                      style: FudTypography.labelSm(color: FudColors.primary),
+                                    ),
+                                  ),
+                                ],
                               ),
                           ],
                         ),

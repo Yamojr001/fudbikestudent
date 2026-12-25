@@ -56,15 +56,19 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
   StudentActiveTripController({
     required this.repository,
     required this.socketClient,
+    this.alertService,
   }) : super(const StudentActiveTripState()) {
     _listenToSocket();
   }
 
   final StudentTripRepository repository;
   final FudSocketClient socketClient;
+  final FudAlertService? alertService;
 
   StreamSubscription<Map<String, dynamic>>? _tripSub;
   StreamSubscription<LiveBikerLocation>? _locationSub;
+  String? _rungAssignedTripId;
+  String? _rungArrivingTripId;
 
   void _listenToSocket() {
     _tripSub = socketClient.tripEventStream.listen((payload) {
@@ -89,6 +93,30 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
               'No verified campus biker accepted in time. Tap Request a Bike to try again.',
         );
       } else {
+        if (event == 'trip:assigned') {
+          final tripId = payload['tripId']?.toString() ?? state.activeTrip?.id;
+          if (tripId != null && _rungAssignedTripId != tripId) {
+            _rungAssignedTripId = tripId;
+            unawaited(
+              alertService?.ringAlert(
+                title: 'Driver Confirmed & On The Way!',
+                body: 'Your verified FUD Campus Bike rider is heading to your pickup.',
+              ),
+            );
+          }
+        } else if (event == 'trip:updated' &&
+            payload['status']?.toString().toUpperCase() == 'ARRIVED') {
+          final tripId = payload['tripId']?.toString() ?? state.activeTrip?.id;
+          if (tripId != null && _rungArrivingTripId != tripId) {
+            _rungArrivingTripId = tripId;
+            unawaited(
+              alertService?.ringAlert(
+                title: 'Your FUD Bike Driver Is Around!',
+                body: 'Head to your pickup point and share your 4-digit boarding PIN.',
+              ),
+            );
+          }
+        }
         hydrate();
       }
     });
@@ -99,6 +127,26 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
         liveBikerLocation: loc,
         liveTrail: nextTrail,
       );
+      final trip = state.activeTrip;
+      if (trip != null &&
+          (trip.status == TripStatus.assigned || trip.status == TripStatus.arrived) &&
+          _rungArrivingTripId != trip.id) {
+        final distMeters = MotionRecorder.haversineMeters(
+          loc.lat,
+          loc.lng,
+          trip.pickupLat,
+          trip.pickupLng,
+        );
+        if (distMeters <= 120) {
+          _rungArrivingTripId = trip.id;
+          unawaited(
+            alertService?.ringAlert(
+              title: 'Your FUD Bike Driver Is Around!',
+              body: 'Your rider is within ${distMeters.round()}m of your pickup.',
+            ),
+          );
+        }
+      }
     });
   }
 
@@ -189,5 +237,6 @@ final studentActiveTripProvider =
   return StudentActiveTripController(
     repository: ref.watch(studentTripRepositoryProvider),
     socketClient: ref.watch(fudSocketClientProvider),
+    alertService: ref.watch(fudAlertServiceProvider),
   );
 });
