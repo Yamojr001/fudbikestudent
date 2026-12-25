@@ -28,7 +28,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
   final _pickupController = TextEditingController();
   final _destinationSearchController = TextEditingController();
   bool _pickingPickup = false;
+  bool _pickupSearchDirty = false;
   bool _pickingDestination = false;
+  bool _destSearchDirty = false;
   bool _mapTapSetsDropoff = false;
   String? _mapPickPrompt;
 
@@ -66,7 +68,8 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
     }
 
     final sortedPlaces = home.sortedDestinations;
-    final pickupQuery = _pickingPickup ? _pickupController.text.trim().toLowerCase() : '';
+    final pickupQuery =
+        (_pickingPickup && _pickupSearchDirty) ? _pickupController.text.trim().toLowerCase() : '';
     final filteredPickupPlaces = pickupQuery.isEmpty
         ? sortedPlaces
         : sortedPlaces
@@ -78,7 +81,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
             )
             .toList();
 
-    final destQuery = _destinationSearchController.text.trim().toLowerCase();
+    final destQuery = (_pickingDestination && _destSearchDirty)
+        ? _destinationSearchController.text.trim().toLowerCase()
+        : '';
     final filteredDestPlaces = destQuery.isEmpty
         ? sortedPlaces
         : sortedPlaces
@@ -382,11 +387,12 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                           ),
                         ],
 
-                        // Searchable Pickup Field (Dropdown + Live GPS + Pick on Map)
+                        // Searchable Pickup Dropdown (All listed locations + Live GPS + Pick on Map)
                         TextField(
                           controller: _pickupController,
                           onTap: () => setState(() {
                             _pickingPickup = true;
+                            _pickupSearchDirty = false;
                             _pickingDestination = false;
                             _pickupController.selection = TextSelection(
                               baseOffset: 0,
@@ -397,15 +403,19 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                             if (val.trim().isNotEmpty) {
                               controller.setCustomPickup(label: val.trim());
                             }
-                            setState(() => _pickingPickup = false);
+                            setState(() {
+                              _pickingPickup = false;
+                              _pickupSearchDirty = false;
+                            });
                           },
                           onChanged: (_) => setState(() {
                             _pickingPickup = true;
+                            _pickupSearchDirty = true;
                             _pickingDestination = false;
                           }),
                           decoration: InputDecoration(
                             labelText: 'Pickup (GPS — Editable)',
-                            hintText: 'Search pickup place or pick on map',
+                            hintText: 'Select or search pickup location',
                             prefixIcon: const Icon(
                               Icons.radio_button_checked,
                               size: 18,
@@ -420,15 +430,23 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                                     icon: const Icon(Icons.close, size: 18),
                                     onPressed: () {
                                       _pickupController.text = home.pickupLabel;
-                                      setState(() => _pickingPickup = false);
+                                      setState(() {
+                                        _pickingPickup = false;
+                                        _pickupSearchDirty = false;
+                                      });
                                     },
                                   )
-                                else
+                                else ...[
                                   IconButton(
                                     tooltip: 'Use my live GPS location',
                                     icon: const Icon(Icons.my_location, size: 18),
                                     onPressed: controller.refreshLiveLocation,
                                   ),
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 8),
+                                    child: Icon(Icons.keyboard_arrow_down, size: 20),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -445,6 +463,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                             onUseGps: () {
                               setState(() {
                                 _pickingPickup = false;
+                                _pickupSearchDirty = false;
                                 _mapPickPrompt = null;
                               });
                               controller.refreshLiveLocation();
@@ -453,6 +472,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                               FocusScope.of(context).unfocus();
                               setState(() {
                                 _pickingPickup = false;
+                                _pickupSearchDirty = false;
                                 _mapTapSetsDropoff = false;
                                 _mapPickPrompt = 'Tap anywhere on the map above to pin Pickup';
                               });
@@ -464,6 +484,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                               _pickupController.text = place.name;
                               setState(() {
                                 _pickingPickup = false;
+                                _pickupSearchDirty = false;
                                 _mapPickPrompt = null;
                               });
                             },
@@ -471,15 +492,21 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                         ],
                         const SizedBox(height: 10),
 
-                        // Searchable Destination Field (Dropdown + Pick on Map)
+                        // Searchable Destination Dropdown (All listed locations + Pick on Map)
                         TextField(
                           controller: _destinationSearchController,
                           onTap: () => setState(() {
                             _pickingDestination = true;
+                            _destSearchDirty = false;
                             _pickingPickup = false;
+                            _destinationSearchController.selection = TextSelection(
+                              baseOffset: 0,
+                              extentOffset: _destinationSearchController.text.length,
+                            );
                           }),
                           onChanged: (_) => setState(() {
                             _pickingDestination = true;
+                            _destSearchDirty = true;
                             _pickingPickup = false;
                           }),
                           decoration: InputDecoration(
@@ -497,7 +524,10 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                                     icon: const Icon(Icons.close, size: 18),
                                     onPressed: () {
                                       _destinationSearchController.clear();
-                                      setState(() => _pickingDestination = false);
+                                      setState(() {
+                                        _pickingDestination = false;
+                                        _destSearchDirty = false;
+                                      });
                                     },
                                   )
                                 : const Icon(Icons.keyboard_arrow_down, size: 20),
@@ -516,6 +546,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                               FocusScope.of(context).unfocus();
                               setState(() {
                                 _pickingDestination = false;
+                                _destSearchDirty = false;
                                 _mapTapSetsDropoff = true;
                                 _mapPickPrompt =
                                     'Tap anywhere on the map above to pin Destination';
@@ -528,6 +559,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                               _destinationSearchController.text = place.name;
                               setState(() {
                                 _pickingDestination = false;
+                                _destSearchDirty = false;
                                 _mapPickPrompt = null;
                               });
                             },
