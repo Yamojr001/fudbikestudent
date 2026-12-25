@@ -61,8 +61,8 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
     final tripState = ref.watch(studentActiveTripProvider);
 
     return switch (auth.stage) {
-      StudentAuthStage.loading => const Scaffold(
-          body: FudStateView.loading(message: 'Checking your FUD Bike session...'),
+      StudentAuthStage.loading => const FudSplashScreen(
+          roleLabel: 'Student Mobility',
         ),
       StudentAuthStage.unauthenticated => const StudentSignInScreen(),
       StudentAuthStage.locked => FudQuickUnlockScreen(

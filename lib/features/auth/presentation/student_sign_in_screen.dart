@@ -128,7 +128,7 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
                 height: 48,
                 child: OutlinedButton.icon(
                   onPressed: auth.isSubmitting ? null : controller.signInWithGoogle,
-                  icon: const Icon(Icons.g_mobiledata, size: 26, color: FudColors.primary),
+                  icon: const FudGoogleMark(size: 20),
                   label: Text('Continue with Google', style: FudTypography.labelLg()),
                 ),
               ),
