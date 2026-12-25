@@ -132,6 +132,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     this.enableLocationStream = true,
   }) : super(const StudentHomeState()) {
     if (socketClient != null) {
+      _catalogSub = socketClient!.catalogUpdatedStream.listen((_) => refreshCatalogSilently());
       _socketStatusSub = socketClient!.statusStream.listen((status) {
         if (status == SocketConnectionStatus.connected && state.userLocation != null) {
           _emitAnonymousPresencePing(
@@ -142,6 +143,11 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         }
       });
       if (enableLocationStream) {
+        // Fallback in case a push is missed (e.g. socket reconnecting on campus Wi-Fi)
+        _catalogPollTimer = Timer.periodic(
+          const Duration(seconds: 60),
+          (_) => refreshCatalogSilently(),
+        );
         _presenceHeartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
           if (mounted && state.userLocation != null) {
             _emitAnonymousPresencePing(
@@ -161,6 +167,9 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   final bool enableLocationStream;
   StreamSubscription<Position>? _gpsSub;
   StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
+  StreamSubscription<Map<String, dynamic>>? _catalogSub;
+  Timer? _catalogPollTimer;
+  bool _refreshingCatalog = false;
   Timer? _presenceHeartbeatTimer;
   DateTime? _lastPresencePingAt;
 
@@ -436,6 +445,50 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     }
   }
 
+  /// Re-fetches zones, places and fares after Super Admin edits the map, without
+  /// resetting the student's pickup, destination or GPS position.
+  Future<void> refreshCatalogSilently() async {
+    if (_refreshingCatalog || state.isLoading || state.isRequesting) return;
+    _refreshingCatalog = true;
+    try {
+      final places = await repository.listCampusPlaces();
+      var zones = state.zones;
+      try {
+        zones = await repository.listCampusZones();
+      } catch (_) {}
+      if (!mounted) return;
+
+      // Keep the current selections only if they still exist after the admin's change
+      CampusPlace? stillThere(CampusPlace? current) {
+        if (current == null) return null;
+        for (final p in places) {
+          if (p.id == current.id) return p;
+        }
+        return null;
+      }
+
+      final origin = stillThere(state.originPlace);
+      final dest = stillThere(state.destinationPlace);
+      final destGone = state.destinationPlace != null && dest == null;
+
+      state = state.copyWith(
+        zones: zones,
+        places: places,
+        originPlace: origin,
+        clearOriginPlace: origin == null,
+        destinationPlace: dest,
+        clearDestinationPlace: dest == null,
+        dropoffLabel: destGone ? null : state.dropoffLabel,
+        clearError: true,
+      );
+      await _refreshQuotes();
+    } catch (_) {
+      // Keep the last known catalog quietly on a transient network error
+    } finally {
+      _refreshingCatalog = false;
+    }
+  }
+
   Future<void> loadCampusData() async {
     state = state.copyWith(isLoading: true, isLocatingUser: true, clearError: true);
     try {
@@ -680,6 +733,8 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
   void dispose() {
     _gpsSub?.cancel();
     _socketStatusSub?.cancel();
+    _catalogSub?.cancel();
+    _catalogPollTimer?.cancel();
     _presenceHeartbeatTimer?.cancel();
     super.dispose();
   }
