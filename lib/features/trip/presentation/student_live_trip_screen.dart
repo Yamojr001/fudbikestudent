@@ -371,14 +371,7 @@ class StudentLiveTripScreen extends ConsumerWidget {
                             padding: const EdgeInsets.all(14),
                             child: Row(
                               children: [
-                                const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: FudColors.primary,
-                                  ),
-                                ),
+                                const FudBikeLoader(width: 60, height: 30),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
