@@ -25,7 +25,7 @@ class FudStudentApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: config.appName,
-      debugShowCheckedModeBanner: config.environment != FudEnvironment.prod,
+      debugShowCheckedModeBanner: false,
       theme: FudTheme.light(),
       home: _StudentRootRouter(useNetworkMapTiles: useNetworkMapTiles),
     );
