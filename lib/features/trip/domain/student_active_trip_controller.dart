@@ -209,6 +209,28 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
         return;
       }
       _ensureSyncTimerRunning();
+      final prevStatus = state.activeTrip?.status;
+      if (trip.status == TripStatus.assigned &&
+          prevStatus != TripStatus.assigned &&
+          _rungAssignedTripId != trip.id) {
+        _rungAssignedTripId = trip.id;
+        unawaited(
+          alertService?.ringAlert(
+            title: 'Driver Confirmed & On The Way!',
+            body: 'Your verified FUD Campus Bike rider is heading to your pickup.',
+          ),
+        );
+      } else if (trip.status == TripStatus.arrived &&
+          prevStatus != TripStatus.arrived &&
+          _rungArrivingTripId != trip.id) {
+        _rungArrivingTripId = trip.id;
+        unawaited(
+          alertService?.ringAlert(
+            title: 'Your FUD Bike Driver Is Around!',
+            body: 'Head to your pickup point and share your 4-digit boarding PIN.',
+          ),
+        );
+      }
       final trail = trip.motionTrail.map((pt) => LatLng(pt.lat, pt.lng)).toList();
       state = state.copyWith(
         isLoading: false,
