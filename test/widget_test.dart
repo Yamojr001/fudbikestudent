@@ -41,6 +41,7 @@ class _FakeBookingRepo extends CampusBookingRepository {
   Future<List<NearbyBikeMarker>> listNearbyBikes({
     required double lat,
     required double lng,
+    VehicleType? vehicleType,
   }) async =>
       const [
         NearbyBikeMarker(
@@ -57,6 +58,7 @@ class _FakeBookingRepo extends CampusBookingRepository {
     required double lat,
     required double lng,
     int limit = 5,
+    VehicleType? vehicleType,
   }) async =>
       const [
         CandidateRider(

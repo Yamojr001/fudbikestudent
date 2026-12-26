@@ -24,16 +24,23 @@ class CampusBookingRepository {
   Future<List<NearbyBikeMarker>> listNearbyBikes({
     required double lat,
     required double lng,
+    VehicleType? vehicleType,
   }) {
-    return apiClient.getNearbyBikes(lat: lat, lng: lng);
+    return apiClient.getNearbyBikes(lat: lat, lng: lng, vehicleType: vehicleType);
   }
 
   Future<List<CandidateRider>> listCandidateBikers({
     required double lat,
     required double lng,
     int limit = 5,
+    VehicleType? vehicleType,
   }) {
-    return apiClient.getCandidateBikers(lat: lat, lng: lng, limit: limit);
+    return apiClient.getCandidateBikers(
+      lat: lat,
+      lng: lng,
+      limit: limit,
+      vehicleType: vehicleType,
+    );
   }
 
   Future<FareQuote> quoteFare({
@@ -55,6 +62,7 @@ class CampusBookingRepository {
     required double pickupLat,
     required double pickupLng,
     required PaymentMethod paymentMethod,
+    VehicleType vehicleType = VehicleType.motorcycle,
     String? originPlaceId,
     String? originZoneId,
     String? destinationPlaceId,
@@ -71,6 +79,7 @@ class CampusBookingRepository {
         'pickupLat': double.parse(pickupLat.toStringAsFixed(7)),
         'pickupLng': double.parse(pickupLng.toStringAsFixed(7)),
         'paymentMethod': paymentMethod == PaymentMethod.wallet ? 'WALLET' : 'CASH',
+        'vehicleType': vehicleType.apiValue,
         'originPlaceId': ?originPlaceId,
         'originZoneId': ?originZoneId,
         'destinationPlaceId': ?destinationPlaceId,

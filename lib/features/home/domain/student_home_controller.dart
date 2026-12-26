@@ -36,6 +36,7 @@ class StudentHomeState {
     this.activeQuote,
     this.quickQuotesByPlaceId = const {},
     this.paymentMethod = PaymentMethod.wallet,
+    this.vehicleType = VehicleType.motorcycle,
     this.errorMessage,
   });
 
@@ -65,6 +66,7 @@ class StudentHomeState {
   final FareQuote? activeQuote;
   final Map<String, FareQuote> quickQuotesByPlaceId;
   final PaymentMethod paymentMethod;
+  final VehicleType vehicleType;
   final String? errorMessage;
 
   String? get resolvedOriginZoneId => originZoneId ?? originPlace?.zoneId;
@@ -159,6 +161,7 @@ class StudentHomeState {
     FareQuote? activeQuote,
     Map<String, FareQuote>? quickQuotesByPlaceId,
     PaymentMethod? paymentMethod,
+    VehicleType? vehicleType,
     String? errorMessage,
     bool clearOriginPlace = false,
     bool clearDestinationPlace = false,
@@ -196,6 +199,7 @@ class StudentHomeState {
       activeQuote: clearQuote ? null : (activeQuote ?? this.activeQuote),
       quickQuotesByPlaceId: quickQuotesByPlaceId ?? this.quickQuotesByPlaceId,
       paymentMethod: paymentMethod ?? this.paymentMethod,
+      vehicleType: vehicleType ?? this.vehicleType,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -263,6 +267,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       final nearby = await repository.listNearbyBikes(
         lat: point.latitude,
         lng: point.longitude,
+        vehicleType: state.vehicleType,
       );
       List<CandidateRider> candidates = state.candidateRiders;
       if (state.resolvedDestinationZoneId != null) {
@@ -271,6 +276,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
             lat: point.latitude,
             lng: point.longitude,
             limit: 5,
+            vehicleType: state.vehicleType,
           );
         } catch (_) {}
       }
@@ -294,6 +300,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         lat: state.pickupPoint.latitude,
         lng: state.pickupPoint.longitude,
         limit: 5,
+        vehicleType: state.vehicleType,
       );
       if (!mounted) return;
       final stillSelected = state.selectedBikerId != null &&
@@ -565,6 +572,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         nearby = await repository.listNearbyBikes(
           lat: fix.point.latitude,
           lng: fix.point.longitude,
+          vehicleType: state.vehicleType,
         );
       } catch (_) {}
 
@@ -694,6 +702,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       final nearby = await repository.listNearbyBikes(
         lat: pickupPoint.latitude,
         lng: pickupPoint.longitude,
+        vehicleType: state.vehicleType,
       );
 
       final savedFavorites = await (favoritePlacesStore?.load() ??
@@ -898,6 +907,16 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
     state = state.copyWith(paymentMethod: method, clearError: true);
   }
 
+  Future<void> setVehicleType(VehicleType type) async {
+    if (state.vehicleType == type) return;
+    state = state.copyWith(
+      vehicleType: type,
+      clearSelectedBiker: true,
+      clearError: true,
+    );
+    await _refreshNearbyBikesSilently();
+  }
+
   Future<TripModel?> requestBike() async {
     final dest = state.destinationPlace;
     final destZoneId = state.resolvedDestinationZoneId;
@@ -926,6 +945,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
         dropoffLat: dropoffPoint.latitude,
         dropoffLng: dropoffPoint.longitude,
         paymentMethod: state.paymentMethod,
+        vehicleType: state.vehicleType,
         preferredBikerId: state.selectedBikerId,
       );
       state = state.copyWith(isRequesting: false);

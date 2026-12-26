@@ -823,6 +823,30 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                         ],
                         const SizedBox(height: 12),
 
+                        // Vehicle Type Selector (Motorcycle vs Tricycle)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _PaymentChip(
+                                label: 'Motorcycle',
+                                icon: Icons.two_wheeler,
+                                selected: home.vehicleType == VehicleType.motorcycle,
+                                onTap: () => controller.setVehicleType(VehicleType.motorcycle),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _PaymentChip(
+                                label: 'Tricycle',
+                                icon: Icons.electric_rickshaw,
+                                selected: home.vehicleType == VehicleType.tricycle,
+                                onTap: () => controller.setVehicleType(VehicleType.tricycle),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+
                         // Payment Method Toggle (Campus Wallet vs Cash)
                         Row(
                           children: [
@@ -878,8 +902,12 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen>
                               child: FudPrimaryButton(
                                 label: home.selectedCandidateRider != null
                                     ? 'Request ${home.selectedCandidateRider!.fullName.split(' ').first}'
-                                    : 'Request a Bike',
-                                icon: Icons.two_wheeler,
+                                    : (home.vehicleType == VehicleType.tricycle
+                                        ? 'Request a Tricycle'
+                                        : 'Request a Bike'),
+                                icon: home.vehicleType == VehicleType.tricycle
+                                    ? Icons.electric_rickshaw
+                                    : Icons.two_wheeler,
                                 isLoading: home.isRequesting,
                                 onPressed: home.activeQuote == null
                                     ? null
