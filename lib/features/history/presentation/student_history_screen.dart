@@ -41,52 +41,12 @@ class StudentHistoryScreen extends ConsumerWidget {
   void _showReceipt(BuildContext context, TripModel trip) {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: FudColors.surface,
+      isScrollControlled: true,
+      backgroundColor: FudColors.background,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Trip Receipt', style: FudTypography.headlineSm()),
-                FudStatusBadge(
-                  label: trip.status.name.toUpperCase(),
-                  tone: trip.status == TripStatus.completed
-                      ? FudBadgeTone.success
-                      : FudBadgeTone.warning,
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            _ReceiptRow(label: 'Route', value: '${trip.pickupLabel} → ${trip.dropoffLabel}'),
-            _ReceiptRow(
-              label: 'Biker',
-              value: '${trip.bikerName ?? 'Unassigned'} (${trip.bikerPlate ?? '—'})',
-            ),
-            _ReceiptRow(
-              label: 'Payment',
-              value: trip.paymentMethod == PaymentMethod.wallet ? 'Campus Wallet' : 'Cash',
-            ),
-            _ReceiptRow(
-              label: 'Student Total',
-              value: trip.status == TripStatus.cancelled
-                  ? '₦0'
-                  : NairaFormatter.formatKobo(trip.fareKobo),
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => FudTripReceiptSheet(trip: trip, isBikerView: false),
     );
   }
 
@@ -263,33 +223,6 @@ class StudentHistoryScreen extends ConsumerWidget {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _ReceiptRow extends StatelessWidget {
-  const _ReceiptRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: FudTypography.bodySm()),
-          Flexible(
-            child: Text(
-              value,
-              style: FudTypography.labelMd(),
-              textAlign: TextAlign.right,
-            ),
-          ),
-        ],
       ),
     );
   }
