@@ -44,13 +44,24 @@ class _StudentRootRouter extends ConsumerStatefulWidget {
 class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
   int _tabIndex = 0;
   String? _shownRatingTripId;
+  bool _splashHoldActive = false;
 
   @override
   void initState() {
     super.initState();
+    _splashHoldActive = widget.useNetworkMapTiles;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(fudAlertServiceProvider).ensureInitialized();
-      await ref.read(studentAuthProvider.notifier).bootstrap();
+      final minSplash = _splashHoldActive
+          ? Future<void>.delayed(const Duration(milliseconds: 1800))
+          : Future<void>.value();
+      await Future.wait([
+        ref.read(studentAuthProvider.notifier).bootstrap(),
+        minSplash,
+      ]);
+      if (mounted && _splashHoldActive) {
+        setState(() => _splashHoldActive = false);
+      }
       if (ref.read(studentAuthProvider).stage == StudentAuthStage.authenticated) {
         await ref.read(studentActiveTripProvider.notifier).hydrate();
       }
@@ -97,6 +108,13 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
         });
       }
     });
+
+    if (_splashHoldActive || auth.stage == StudentAuthStage.loading) {
+      return const FudSplashScreen(
+        roleLabel: 'Student Mobility',
+        statusMessage: 'Connecting to Federal University Dutse...',
+      );
+    }
 
     return switch (auth.stage) {
       StudentAuthStage.loading => const FudSplashScreen(
