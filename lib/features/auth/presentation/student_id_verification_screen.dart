@@ -127,7 +127,28 @@ class _StudentIdVerificationScreenState extends ConsumerState<StudentIdVerificat
                       Text('FUD BIKE', style: FudTypography.labelLg()),
                     ],
                   ),
-                  const FudStatusBadge(label: 'Student Sign Up', tone: FudBadgeTone.primary),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const FudStatusBadge(label: 'Student Sign Up', tone: FudBadgeTone.primary),
+                      const SizedBox(width: 4),
+                      TextButton.icon(
+                        onPressed: auth.isSubmitting
+                            ? null
+                            : () => ref.read(studentAuthProvider.notifier).logout(),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.logout, size: 15, color: FudColors.danger),
+                        label: Text(
+                          'Sign Out',
+                          style: FudTypography.labelSm(color: FudColors.danger),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
