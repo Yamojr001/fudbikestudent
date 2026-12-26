@@ -266,8 +266,11 @@ void main() {
     expect(find.text('4829'), findsOneWidget);
     expect(find.text('Sadiq Abubakar'), findsOneWidget);
     expect(find.text('JGW-412-QA'), findsOneWidget);
+    expect(find.text('Remind Biker'), findsOneWidget);
 
     // Tapping Security SOS opens confirmation dialog before firing API
+    await tester.ensureVisible(find.text('Security SOS'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Security SOS'));
     await tester.pumpAndSettle();
     expect(fakeTripRepo.sosCalled, isFalse);

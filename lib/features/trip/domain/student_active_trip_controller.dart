@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import 'package:latlong2/latlong.dart';
@@ -12,6 +13,8 @@ class StudentActiveTripState {
     this.liveBikerLocation,
     this.liveTrail = const [],
     this.sosAlertSent = false,
+    this.isSendingReminder = false,
+    this.remindCooldownSeconds = 0,
     this.errorMessage,
   });
 
@@ -21,6 +24,8 @@ class StudentActiveTripState {
   final LiveBikerLocation? liveBikerLocation;
   final List<LatLng> liveTrail;
   final bool sosAlertSent;
+  final bool isSendingReminder;
+  final int remindCooldownSeconds;
   final String? errorMessage;
 
   StudentActiveTripState copyWith({
@@ -30,6 +35,8 @@ class StudentActiveTripState {
     LiveBikerLocation? liveBikerLocation,
     List<LatLng>? liveTrail,
     bool? sosAlertSent,
+    bool? isSendingReminder,
+    int? remindCooldownSeconds,
     String? errorMessage,
     bool clearActiveTrip = false,
     bool clearCompletedTrip = false,
@@ -44,6 +51,8 @@ class StudentActiveTripState {
       liveBikerLocation: liveBikerLocation ?? this.liveBikerLocation,
       liveTrail: liveTrail ?? this.liveTrail,
       sosAlertSent: sosAlertSent ?? this.sosAlertSent,
+      isSendingReminder: isSendingReminder ?? this.isSendingReminder,
+      remindCooldownSeconds: remindCooldownSeconds ?? this.remindCooldownSeconds,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -68,6 +77,7 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
   StreamSubscription<Map<String, dynamic>>? _tripSub;
   StreamSubscription<LiveBikerLocation>? _locationSub;
   Timer? _activeTripSyncTimer;
+  Timer? _remindCooldownTimer;
   String? _rungAssignedTripId;
   String? _rungArrivingTripId;
 
@@ -286,6 +296,47 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
     }
   }
 
+  Future<bool> sendBikerReminder({String? message}) async {
+    final trip = state.activeTrip;
+    if (trip == null || state.isSendingReminder || state.remindCooldownSeconds > 0) {
+      return false;
+    }
+    state = state.copyWith(isSendingReminder: true, clearError: true);
+    try {
+      final cooldown = await repository.remindBiker(trip.id, message: message);
+      _startRemindCooldown(cooldown);
+      state = state.copyWith(isSendingReminder: false);
+      return true;
+    } catch (e) {
+      String err = 'Could not send reminder right now.';
+      if (e is DioException && e.response?.data is Map) {
+        final msg = (e.response!.data as Map)['message'];
+        if (msg is String && msg.isNotEmpty) err = msg;
+      }
+      state = state.copyWith(isSendingReminder: false, errorMessage: err);
+      return false;
+    }
+  }
+
+  void _startRemindCooldown(int seconds) {
+    _remindCooldownTimer?.cancel();
+    final initial = seconds > 0 ? seconds : 30;
+    state = state.copyWith(remindCooldownSeconds: initial);
+    _remindCooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = state.remindCooldownSeconds - 1;
+      if (next <= 0) {
+        timer.cancel();
+        state = state.copyWith(remindCooldownSeconds: 0);
+      } else {
+        state = state.copyWith(remindCooldownSeconds: next);
+      }
+    });
+  }
+
   Future<void> submitRating(int rating, {String? note}) async {
     final completed = state.completedTripForRating;
     if (completed == null) return;
@@ -303,6 +354,7 @@ class StudentActiveTripController extends StateNotifier<StudentActiveTripState> 
   @override
   void dispose() {
     _stopSyncTimer();
+    _remindCooldownTimer?.cancel();
     _tripSub?.cancel();
     _locationSub?.cancel();
     super.dispose();

@@ -420,6 +420,58 @@ class StudentLiveTripScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 12),
 
+                      if (trip.status == TripStatus.assigned ||
+                          trip.status == TripStatus.arrived) ...[
+                        SizedBox(
+                          height: 44,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: tripState.remindCooldownSeconds > 0
+                                  ? FudColors.surfaceVariant
+                                  : FudColors.accent,
+                              foregroundColor: tripState.remindCooldownSeconds > 0
+                                  ? FudColors.onSurfaceVariant
+                                  : FudColors.onAccent,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                              ),
+                            ),
+                            onPressed: (tripState.isSendingReminder ||
+                                    tripState.remindCooldownSeconds > 0)
+                                ? null
+                                : () async {
+                                    final sent = await controller.sendBikerReminder();
+                                    if (!context.mounted || !sent) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Reminder sent — your biker has been alerted.',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                            icon: tripState.isSendingReminder
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.notifications_active_outlined, size: 18),
+                            label: Text(
+                              tripState.remindCooldownSeconds > 0
+                                  ? 'Reminder Sent (${tripState.remindCooldownSeconds}s)'
+                                  : 'Remind Biker',
+                              style: FudTypography.labelMd(
+                                color: tripState.remindCooldownSeconds > 0
+                                    ? FudColors.onSurfaceVariant
+                                    : FudColors.onAccent,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+
                       // Share Trip + Confirmed Security SOS
                       Row(
                         children: [

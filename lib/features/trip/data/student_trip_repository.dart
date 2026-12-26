@@ -44,6 +44,16 @@ class StudentTripRepository {
       },
     );
   }
+
+  Future<int> remindBiker(String tripId, {String? message}) async {
+    final res = await apiClient.rawDio.post<Map<String, dynamic>>(
+      '/trips/$tripId/remind-biker',
+      data: {
+        if (message != null && message.trim().isNotEmpty) 'message': message.trim(),
+      },
+    );
+    return (res.data?['cooldownSeconds'] as num?)?.toInt() ?? 30;
+  }
 }
 
 final studentTripRepositoryProvider = Provider<StudentTripRepository>((ref) {
