@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
@@ -936,9 +937,24 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       }
       return trip;
     } catch (e) {
+      String message = 'Ride request failed. Check your wallet balance or connection.';
+      if (e is DioException) {
+        final data = e.response?.data;
+        if (data is Map && data['message'] != null) {
+          final raw = data['message'];
+          if (raw is String && raw.isNotEmpty) {
+            message = raw;
+          } else if (raw is List && raw.isNotEmpty) {
+            message = raw.first.toString();
+          }
+        } else if (e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout) {
+          message = 'Cannot reach FUD Bike API server. Make sure you are connected.';
+        }
+      }
       state = state.copyWith(
         isRequesting: false,
-        errorMessage: 'Ride request failed. Check your wallet balance or connection.',
+        errorMessage: message,
       );
       return null;
     }
