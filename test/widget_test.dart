@@ -84,6 +84,7 @@ class _FakeBookingRepo extends CampusBookingRepository {
     String? destinationPlaceId,
     String? originZoneId,
     String? destinationZoneId,
+    VehicleType? vehicleType,
   }) async =>
       const FareQuote(
         fareKobo: 15000,

@@ -914,7 +914,10 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       clearSelectedBiker: true,
       clearError: true,
     );
-    await _refreshNearbyBikesSilently();
+    await Future.wait([
+      _refreshQuotes(),
+      _refreshNearbyBikesSilently(),
+    ]);
   }
 
   Future<TripModel?> requestBike() async {
@@ -996,6 +999,7 @@ class StudentHomeController extends StateNotifier<StudentHomeState> {
       activeQuote = await repository.quoteFare(
         originZoneId: originZoneId,
         destinationZoneId: destZoneId,
+        vehicleType: state.vehicleType,
       );
     } catch (_) {}
 

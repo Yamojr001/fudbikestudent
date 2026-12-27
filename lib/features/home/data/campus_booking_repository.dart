@@ -48,12 +48,14 @@ class CampusBookingRepository {
     String? destinationPlaceId,
     String? originZoneId,
     String? destinationZoneId,
+    VehicleType? vehicleType,
   }) {
     return apiClient.getFareQuote(
       originPlaceId: originPlaceId,
       destinationPlaceId: destinationPlaceId,
       originZoneId: originZoneId,
       destinationZoneId: destinationZoneId,
+      vehicleType: vehicleType,
     );
   }
 
