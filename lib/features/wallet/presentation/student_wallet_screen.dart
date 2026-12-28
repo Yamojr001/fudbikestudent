@@ -223,10 +223,12 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
                         ),
                       ],
                     ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 14),
+                const FudPalmPayFundingCard(walletLabel: 'Campus Wallet'),
+                const SizedBox(height: 18),
 
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
