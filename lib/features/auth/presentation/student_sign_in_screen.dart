@@ -287,6 +287,8 @@ class _StudentSignInScreenState extends ConsumerState<StudentSignInScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 18),
+              const FudLegalFooterNotice(),
             ],
           ),
         ),

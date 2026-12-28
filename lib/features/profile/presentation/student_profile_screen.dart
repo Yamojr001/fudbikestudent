@@ -221,6 +221,9 @@ class StudentProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
 
+            const FudLegalLinksCard(),
+            const SizedBox(height: 14),
+
             OutlinedButton.icon(
               onPressed: () async {
                 final uri = Uri(scheme: 'tel', path: '+2348000000002');
