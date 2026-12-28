@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
@@ -45,11 +46,34 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
   int _tabIndex = 0;
   String? _shownRatingTripId;
   bool _splashHoldActive = false;
+  StreamSubscription<List<String>>? _realtimeSub;
+  StreamSubscription<Map<String, dynamic>>? _walletSub;
+  StreamSubscription<Map<String, dynamic>>? _tripEventSub;
 
   @override
   void initState() {
     super.initState();
     _splashHoldActive = widget.useNetworkMapTiles;
+    final socket = ref.read(fudSocketClientProvider);
+    _realtimeSub = socket.realtimeChangedStream.listen((topics) {
+      if (!mounted) return;
+      if (topics.contains('trips') || topics.contains('*')) {
+        ref.invalidate(studentTripHistoryProvider);
+      }
+      if (topics.contains('overview') || topics.contains('*')) {
+        ref.invalidate(studentWalletProvider);
+      }
+    });
+    _walletSub = socket.walletUpdatedStream.listen((_) {
+      if (mounted) ref.invalidate(studentWalletProvider);
+    });
+    _tripEventSub = socket.tripEventStream.listen((payload) {
+      final event = payload['event'] as String?;
+      if (mounted && (event == 'trip:completed' || event == 'trip:cancelled')) {
+        ref.invalidate(studentTripHistoryProvider);
+        ref.invalidate(studentWalletProvider);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(fudAlertServiceProvider).ensureInitialized();
       final minSplash = _splashHoldActive
@@ -66,6 +90,14 @@ class _StudentRootRouterState extends ConsumerState<_StudentRootRouter> {
         await ref.read(studentActiveTripProvider.notifier).hydrate();
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _realtimeSub?.cancel();
+    _walletSub?.cancel();
+    _tripEventSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _openPostTripRatingSheet(TripModel trip) async {
