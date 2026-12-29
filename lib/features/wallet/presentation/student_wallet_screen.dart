@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 final studentWalletProvider = FutureProvider<WalletSummary>((ref) {
   return ref.watch(fudApiClientProvider).getWalletSummary();
@@ -55,88 +54,6 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
       ref.read(fudSocketClientProvider).requestWalletCheck();
       ref.invalidate(studentWalletProvider);
     }
-  }
-
-  Future<void> _openTopUpSheet(BuildContext context, WidgetRef ref) async {
-    const presetAmountsKobo = [50000, 100000, 200000, 500000];
-    int selectedKobo = 200000;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: FudColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Top Up Campus Wallet', style: FudTypography.headlineSm()),
-              const SizedBox(height: 4),
-              Text(
-                'Secured via Paystack. Balance updates immediately after payment confirmation.',
-                style: FudTypography.bodySm(),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: presetAmountsKobo.map((amount) {
-                  final active = selectedKobo == amount;
-                  return ChoiceChip(
-                    selected: active,
-                    selectedColor: FudColors.primaryContainer,
-                    label: Text(
-                      NairaFormatter.formatKobo(amount),
-                      style: FudTypography.labelMd(
-                        color: active ? FudColors.onPrimaryContainer : FudColors.onSurface,
-                      ),
-                    ),
-                    onSelected: (_) => setSheetState(() => selectedKobo = amount),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 18),
-              FudPrimaryButton(
-                label: 'Pay ${NairaFormatter.formatKobo(selectedKobo)} with Paystack',
-                icon: Icons.lock,
-                onPressed: () async {
-                  Navigator.of(ctx).pop();
-                  try {
-                    final init = await ref
-                        .read(fudApiClientProvider)
-                        .initWalletTopUp(selectedKobo);
-                    final uri = Uri.parse(init.authorizationUrl);
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Paystack reference ${init.reference} initialized.'),
-                        ),
-                      );
-                    }
-                    ref.invalidate(studentWalletProvider);
-                  } catch (_) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Could not start Paystack checkout. Please retry.'),
-                        ),
-                      );
-                    }
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -209,24 +126,13 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
                       style: FudTypography.displayMobile(color: FudColors.onPrimaryDark),
                     ),
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FudPrimaryButton(
-                            label: 'Top Up',
-                            icon: Icons.add,
-                            onPressed: () => _openTopUpSheet(context, ref),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FudSecondaryButton(
-                            label: 'Refresh',
-                            icon: Icons.refresh,
-                            onPressed: () => ref.invalidate(studentWalletProvider),
-                          ),
-                        ),
-                      ],
+                    FudSecondaryButton(
+                      label: 'Refresh Balance',
+                      icon: Icons.refresh,
+                      onPressed: () {
+                        ref.read(fudSocketClientProvider).requestWalletCheck();
+                        ref.invalidate(studentWalletProvider);
+                      },
                     ),
                     ],
                   ),
@@ -266,9 +172,12 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
                     child: FudStateView.empty(
                       title: 'No wallet activity yet',
                       message:
-                          'Top up your Campus Wallet once for fast cashless rides across FUD.',
-                      actionLabel: 'Top Up Now',
-                      onRetry: () => _openTopUpSheet(context, ref),
+                          'Transfer to your PalmPay Virtual Account above to fund your Campus Wallet for cashless rides across FUD.',
+                      actionLabel: 'Refresh Balance',
+                      onRetry: () {
+                        ref.read(fudSocketClientProvider).requestWalletCheck();
+                        ref.invalidate(studentWalletProvider);
+                      },
                     ),
                   ),
                 )
