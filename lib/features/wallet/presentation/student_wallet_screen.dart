@@ -162,10 +162,15 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
       ),
       body: walletAsync.when(
         loading: () => const FudStateView.loading(message: 'Loading your Campus Wallet...'),
-        error: (_, _) => FudStateView.error(
-          message: 'Could not reach FUD wallet service.',
-          onRetry: () => ref.invalidate(studentWalletProvider),
-        ),
+        error: (err, _) {
+          final detail = err.toString().contains('429')
+              ? 'Server is busy right now. Tap Retry in a moment.'
+              : 'Could not load your Campus Wallet right now. Tap Retry to refresh.';
+          return FudStateView.error(
+            message: detail,
+            onRetry: () => ref.invalidate(studentWalletProvider),
+          );
+        },
         data: (wallet) => RefreshIndicator(
           onRefresh: () async {
             ref.read(fudSocketClientProvider).requestWalletCheck();
