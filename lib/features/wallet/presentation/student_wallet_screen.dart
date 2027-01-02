@@ -138,7 +138,10 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
                   ),
                 ),
                 const SizedBox(height: 14),
-                const FudPalmPayFundingCard(walletLabel: 'Campus Wallet'),
+                FudPaystackTopUpCard(
+                  walletLabel: 'Campus Wallet',
+                  onTopUpVerified: () => ref.invalidate(studentWalletProvider),
+                ),
                 const SizedBox(height: 18),
 
               Row(
@@ -172,7 +175,7 @@ class _StudentWalletScreenState extends ConsumerState<StudentWalletScreen>
                     child: FudStateView.empty(
                       title: 'No wallet activity yet',
                       message:
-                          'Transfer to your PalmPay Virtual Account above to fund your Campus Wallet for cashless rides across FUD.',
+                          'Use Paystack above to fund your Campus Wallet with Card, Bank Transfer, or USSD for cashless rides across FUD.',
                       actionLabel: 'Refresh Balance',
                       onRetry: () {
                         ref.read(fudSocketClientProvider).requestWalletCheck();
